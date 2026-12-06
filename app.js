@@ -156,6 +156,7 @@
     btnConfirmLeave: document.getElementById('btn-confirm-leave'),
     btnCancelLeave: document.getElementById('btn-cancel-leave'),
     modalFinish: document.getElementById('modal-finish'),
+    appFooter: document.getElementById('app-footer'),
     winnerList: document.getElementById('winner-list'),
     btnRematch: document.getElementById('btn-rematch'),
     btnFinishLeave: document.getElementById('btn-finish-leave')
@@ -812,6 +813,7 @@
       el.viewGame.classList.add('hidden');
       el.modalFinish.classList.add('hidden');
       el.viewLobby.classList.remove('hidden');
+      el.appFooter.classList.remove('hidden');
 
       el.lobbyModeBadge.textContent = describeBoardCount(state.players.length, state.tokenCount);
       el.lobbyCode.textContent = state.code;
@@ -853,6 +855,7 @@
     ensureBoard(state);
     el.viewHome.classList.add('hidden');
     el.viewLobby.classList.add('hidden');
+    el.appFooter.classList.add('hidden');
     el.viewGame.classList.remove('hidden');
 
     const activePlayer = state.players[state.turnIndex];
@@ -994,6 +997,7 @@
     el.modalLeave.classList.add('hidden');
     el.modalFinish.classList.add('hidden');
     el.viewHome.classList.remove('hidden');
+    el.appFooter.classList.remove('hidden');
   }
 
   async function handleCreate() {
