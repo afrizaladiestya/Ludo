@@ -590,7 +590,7 @@ select:focus {
 .board {
   position: relative;
   width: 100%;
-  max-width: 520px;
+  max-width: min(500px, max(270px, calc(100dvh - 290px)));
   aspect-ratio: 1 / 1;
   background: #ffffff;
   border: 4px solid #1e293b;
@@ -957,3 +957,75 @@ select:focus {
 }
 
 .modal-actions { display: flex; flex-direction: column; gap: 8px; }
+
+/* RESPONSIF HP KECIL (< 380px) */
+@media (max-width: 380px) {
+  .players-bar {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .avatar-picker {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+
+/* RESPONSIF LAPTOP / DESKTOP (>= 880px): Papan kiri + Panel kanan tanpa scroll */
+@media (min-width: 880px) {
+  .app {
+    max-width: 1060px;
+    padding: 16px 24px;
+    min-height: 100dvh;
+    justify-content: center;
+    gap: 14px;
+  }
+
+  .card.view {
+    width: 100%;
+    max-width: 480px;
+    align-self: center;
+  }
+
+  .game-wrap {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 350px;
+    grid-template-rows: auto auto 1fr;
+    grid-template-areas:
+      "board players"
+      "board event"
+      "board dock";
+    align-items: start;
+    gap: 14px 22px;
+  }
+
+  .board-shell {
+    grid-area: board;
+    align-items: center;
+  }
+
+  .players-bar {
+    grid-area: players;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 8px;
+  }
+
+  .p-chip {
+    padding: 8px 10px;
+    font-size: 12px;
+  }
+
+  .event-banner {
+    grid-area: event;
+    text-align: left;
+    padding: 10px 12px;
+    font-size: 13px;
+  }
+
+  .controls-dock {
+    grid-area: dock;
+    padding: 14px 16px;
+  }
+
+  .board {
+    max-width: min(620px, calc(100dvh - 115px));
+  }
+}
