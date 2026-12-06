@@ -166,6 +166,8 @@
     let masterOut = null;
     let noiseBuf = null;
     let enabled = true;
+    const exitAudio = new Audio('./assets/keluar.mp3?v=1');
+    exitAudio.preload = 'auto';
 
     function getCtx() {
       if (!enabled) return null;
@@ -270,6 +272,19 @@
       },
       step() {
         tone(620, 0.055, 'square', 0.38, 860);
+      },
+      exitHome() {
+        if (!enabled) return;
+        try {
+          exitAudio.currentTime = 0;
+          exitAudio.volume = 1.0;
+          const p = exitAudio.play();
+          if (p && typeof p.catch === 'function') {
+            p.catch(() => tone(620, 0.055, 'square', 0.38, 860));
+          }
+        } catch {
+          tone(620, 0.055, 'square', 0.38, 860);
+        }
       },
       move() {
         tone(560, 0.09, 'square', 0.42, 780);
@@ -726,7 +741,7 @@
           animateTokenSteps(domKey, node, state, player, prevProg, prog);
         } else if (!animatingTokens.has(domKey)) {
           if (!isInitialLoad && prevProg === -1 && prog === 0) {
-            Sound.step();
+            Sound.exitHome();
           } else if (!isInitialLoad && prevProg >= 0 && prog === -1 && state.phase === 'playing') {
             Sound.capture();
           }
