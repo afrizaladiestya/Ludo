@@ -1,0 +1,7 @@
+data/rooms/*.json
+data/avatars/*.jpg
+data/avatars/*.jpeg
+data/avatars/*.png
+data/avatars/*.webp
+.DS_Store
+Thumbs.db

@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Ludo Multiplayer - Erzet Works</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- SPLASH SCREEN -->
+  <div id="splash-screen" class="splash-screen">
+    <div class="splash-card">
+      <div class="splash-icon" aria-hidden="true">
+        <div class="mini-ludo">
+          <div class="ml-q ml-r"><span></span></div>
+          <div class="ml-q ml-g"><span></span></div>
+          <div class="ml-q ml-y"><span></span></div>
+          <div class="ml-q ml-b"><span></span></div>
+          <div class="ml-center"></div>
+        </div>
+      </div>
+      <div class="splash-title">
+        <span class="c-l">L</span><span class="c-u">U</span><span class="c-d">D</span><span class="c-o">O</span>
+      </div>
+      <img class="splash-logo" src="./assets/erzet-works-logo.png?v=4" alt="Erzet Works">
+      <button id="btn-splash-go" type="button" class="btn primary splash-go-btn">GASSS!</button>
+      <div id="splash-progress" class="splash-progress hidden">
+        <div class="splash-bar-wrap">
+          <div id="splash-bar" class="splash-bar"></div>
+        </div>
+        <p id="splash-text" class="splash-text">Sedang memuat arena... 0%</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <img class="brand-logo" src="./assets/erzet-works-logo.png?v=4" alt="Erzet Works">
+        <div>
+          <h1>LUDO ARENA</h1>
+          <p id="room-subtitle" class="sub">erzetworks.com/ludo</p>
+        </div>
+      </div>
+      <div class="top-actions">
+        <button id="btn-sound" class="icon-btn" title="Suara" aria-label="Toggle suara">🔊</button>
+        <button id="btn-leave" class="leave-btn hidden" title="Keluar dari room">Keluar</button>
+      </div>
+    </header>
+
+    <!-- VIEW: HOME -->
+    <section id="view-home" class="card view">
+      <h2>Masuk Permainan</h2>
+      <p class="muted">Main bareng 2–8 orang — bentuk papan otomatis menyesuaikan jumlah pemain!</p>
+
+      <label class="field">
+        <span>Nama Anda</span>
+        <input id="input-name" type="text" maxlength="16" placeholder="Contoh: Afrizal" autocomplete="off">
+      </label>
+
+      <div class="field">
+        <span>Foto / Avatar Profil</span>
+        <div class="avatar-picker">
+          <div id="avatar-preview" class="avatar-circle avatar-lg">😎</div>
+          <div class="avatar-controls">
+            <div id="emoji-choices" class="emoji-choices">
+              <button type="button" class="emoji-btn active" data-emoji="😎">😎</button>
+              <button type="button" class="emoji-btn" data-emoji="🦊">🦊</button>
+              <button type="button" class="emoji-btn" data-emoji="🐱">🐱</button>
+              <button type="button" class="emoji-btn" data-emoji="🐸">🐸</button>
+              <button type="button" class="emoji-btn" data-emoji="🐼">🐼</button>
+              <button type="button" class="emoji-btn" data-emoji="👑">👑</button>
+              <button type="button" class="emoji-btn" data-emoji="🔥">🔥</button>
+              <button type="button" class="emoji-btn" data-emoji="🚀">🚀</button>
+            </div>
+            <div class="photo-actions">
+              <button id="btn-upload-photo" type="button" class="btn secondary small-btn">📷 Pilih Foto</button>
+              <button id="btn-clear-photo" type="button" class="btn secondary small-btn hidden">Hapus Foto</button>
+              <input id="input-avatar-file" type="file" accept="image/*" hidden>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <label class="field">
+        <span>Jumlah Pion per Pemain</span>
+        <select id="select-tokens">
+          <option value="4">4 Pion (Standar)</option>
+          <option value="2">2 Pion (Cepat)</option>
+        </select>
+      </label>
+
+      <button id="btn-create" class="btn primary full">Buat Room Baru</button>
+
+      <div class="divider"><span>atau gabung room teman</span></div>
+
+      <div class="join-row">
+        <input id="input-code" type="text" maxlength="6" placeholder="KODE (mis. K4M7)" autocomplete="off">
+        <button id="btn-join" class="btn secondary">Gabung</button>
+      </div>
+
+      <p id="home-error" class="error-msg hidden"></p>
+    </section>
+
+    <!-- VIEW: LOBBY -->
+    <section id="view-lobby" class="card view hidden">
+      <div class="room-code-box">
+        <div>
+          <span class="muted small">KODE ROOM • <span id="lobby-mode-badge">PESTA</span></span>
+          <div id="lobby-code" class="room-code">----</div>
+        </div>
+        <button id="btn-copy-link" class="btn secondary small-btn">Salin Link</button>
+      </div>
+      <p id="copy-feedback" class="copy-feedback hidden">Link room tersalin! Bagikan ke teman.</p>
+
+      <h3>Daftar Pemain (<span id="lobby-count">1</span>/<span id="lobby-max">8</span>)</h3>
+      <ul id="lobby-players" class="player-list"></ul>
+
+      <div id="host-controls" class="host-controls hidden">
+        <div class="bot-row">
+          <button id="btn-add-bot" class="btn secondary">+ Tambah Bot</button>
+          <button id="btn-remove-bot" class="btn secondary">- Hapus Bot</button>
+        </div>
+        <button id="btn-start" class="btn primary full">Mulai Permainan</button>
+      </div>
+
+      <p id="guest-wait" class="muted center hidden">Menunggu pembuat room memulai permainan...</p>
+      <p id="lobby-error" class="error-msg hidden"></p>
+    </section>
+
+    <!-- VIEW: GAME -->
+    <section id="view-game" class="game-wrap hidden">
+      <div id="players-bar" class="players-bar"></div>
+
+      <div id="event-banner" class="event-banner">Menunggu giliran...</div>
+
+      <div class="board-shell">
+        <div id="ludo-board" class="board">
+          <div id="board-grid" class="board-grid"></div>
+          <div id="board-overlays" class="board-overlays"></div>
+          <svg id="board-svg" class="board-svg hidden" viewBox="0 0 1000 1000" aria-hidden="true"></svg>
+          <div id="tokens-layer" class="tokens-layer"></div>
+        </div>
+      </div>
+
+      <div class="controls-dock">
+        <div class="dock-player-row">
+          <div id="roller-avatar" class="avatar-circle roller-avatar" title="Pemain aktif">😎</div>
+          <div class="turn-info">
+            <div id="turn-label" class="turn-label">Giliran...</div>
+            <div id="turn-hint" class="turn-hint">Tunggu sebentar</div>
+          </div>
+        </div>
+        <div class="dock-action-row">
+          <div class="dice-wrap">
+            <div id="dice-box" class="dice-box idle">🎲</div>
+            <span id="dice-badge" class="dice-num-badge hidden">6</span>
+          </div>
+          <button id="btn-roll" class="btn primary roll-btn" disabled>LEMPAR DADU</button>
+        </div>
+        <div id="quick-tokens" class="quick-tokens hidden"></div>
+      </div>
+    </section>
+
+    <!-- MODAL: KONFIRMASI KELUAR -->
+    <div id="modal-leave" class="modal hidden">
+      <div class="modal-card">
+        <h2>Keluar dari Room?</h2>
+        <p class="muted">Anda akan meninggalkan room permainan ini.</p>
+        <div class="modal-actions">
+          <button id="btn-confirm-leave" class="btn danger">Ya, Keluar</button>
+          <button id="btn-cancel-leave" class="btn secondary">Batal</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- MODAL: SELESAI -->
+    <div id="modal-finish" class="modal hidden">
+      <div class="modal-card">
+        <h2>🏆 PERMAINAN SELESAI</h2>
+        <ol id="winner-list" class="winner-list"></ol>
+        <div class="modal-actions">
+          <button id="btn-rematch" class="btn primary hidden">Main Lagi</button>
+          <button id="btn-finish-leave" class="btn secondary">Kembali ke Awal</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
