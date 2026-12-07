@@ -20,6 +20,7 @@ const COLOR_LABELS = [
 const MAX_PLAYERS = 8;
 const MAX_ACTIVE_ROOMS = 50;
 const TURN_TIMEOUT_SECONDS = 20;
+const MAX_HEARTS = 4;
 const MAX_CHAT_MESSAGES = 25;
 const ROOMS_DIR = __DIR__ . '/data/rooms';
 const AVATARS_DIR = __DIR__ . '/data/avatars';
@@ -299,7 +300,7 @@ function advanceTurn(array &$room): void
     $next = $room['turnIndex'];
     for ($step = 0; $step < $count; $step++) {
         $next = ($next + 1) % $count;
-        if (!$room['players'][$next]['finished']) {
+        if (!$room['players'][$next]['finished'] && empty($room['players'][$next]['isAfk'])) {
             $room['turnIndex'] = $next;
             break;
         }
@@ -309,6 +310,40 @@ function advanceTurn(array &$room): void
     $room['validTokens'] = [];
     $room['consecutiveSixes'] = 0;
     scheduleBotIfNeeded($room);
+}
+
+function finishGameIfOneActiveRemains(array &$room, string $reasonEvent): bool
+{
+    $active = [];
+    foreach ($room['players'] as $idx => $p) {
+        if (!$p['finished'] && empty($p['isAfk'])) {
+            $active[] = $idx;
+        }
+    }
+    if (count($active) > 1) {
+        return false;
+    }
+    if (count($active) === 1) {
+        $lastIdx = $active[0];
+        $room['players'][$lastIdx]['finished'] = true;
+        $room['winners'][] = $room['players'][$lastIdx]['id'];
+        $room['players'][$lastIdx]['rank'] = count($room['winners']);
+    }
+    foreach ($room['players'] as &$p) {
+        if (!$p['finished']) {
+            $p['finished'] = true;
+            $room['winners'][] = $p['id'];
+            $p['rank'] = count($room['winners']);
+        }
+    }
+    unset($p);
+    $room['phase'] = 'finished';
+    $room['turnPhase'] = 'done';
+    $room['validTokens'] = [];
+    $room['botNextAt'] = null;
+    $room['turnDeadline'] = null;
+    $room['lastEvent'] = $reasonEvent;
+    return true;
 }
 
 function performRoll(array &$room, int $playerIdx): void
@@ -411,25 +446,7 @@ function performMove(array &$room, int $playerIdx, int $tokenIdx): void
     $playerFinished = $player['finished'];
     unset($player);
 
-    $unfinished = [];
-    foreach ($room['players'] as $idx => $p) {
-        if (!$p['finished']) {
-            $unfinished[] = $idx;
-        }
-    }
-    if (count($unfinished) <= 1) {
-        if (count($unfinished) === 1) {
-            $lastIdx = $unfinished[0];
-            $room['players'][$lastIdx]['finished'] = true;
-            $room['winners'][] = $room['players'][$lastIdx]['id'];
-            $room['players'][$lastIdx]['rank'] = count($room['winners']);
-        }
-        $room['phase'] = 'finished';
-        $room['turnPhase'] = 'done';
-        $room['validTokens'] = [];
-        $room['botNextAt'] = null;
-        $room['turnDeadline'] = null;
-        $room['lastEvent'] = "{$playerName} menyelesaikan permainan!";
+    if (finishGameIfOneActiveRemains($room, "{$playerName} menyelesaikan permainan!")) {
         return;
     }
 
@@ -553,8 +570,33 @@ function maybeRunTurnTimeout(array &$room): bool
     }
 
     if ($room['turnPhase'] === 'roll') {
-        $room['lastEvent'] = "Waktu {$active['name']} habis (" . TURN_TIMEOUT_SECONDS . " dtk) — giliran dilewati.";
-        advanceTurn($room);
+        $hearts = max(0, (int)($room['players'][$activeIdx]['hearts'] ?? MAX_HEARTS) - 1);
+        $room['players'][$activeIdx]['hearts'] = $hearts;
+
+        performRoll($room, $activeIdx);
+        $rolledVal = $room['lastRoll']['value'] ?? '?';
+
+        if ($room['phase'] === 'playing' && $room['turnIndex'] === $activeIdx && $room['turnPhase'] === 'move' && !empty($room['validTokens'])) {
+            $chosen = chooseBotToken($room, $activeIdx, $room['validTokens'], (int)$room['dice']);
+            performMove($room, $activeIdx, $chosen);
+        }
+
+        if ($room['phase'] === 'finished') {
+            return true;
+        }
+
+        if ($hearts <= 0) {
+            $room['players'][$activeIdx]['isAfk'] = true;
+            if (!finishGameIfOneActiveRemains($room, "{$active['name']} kehabisan ❤️ (AFK) — permainan selesai!")) {
+                if ($room['turnIndex'] === $activeIdx) {
+                    advanceTurn($room);
+                }
+                $room['lastEvent'] = "{$active['name']} -1 ❤️ (habis) → kocok {$rolledVal}, status AFK!";
+            }
+            return true;
+        }
+
+        $room['lastEvent'] = "{$active['name']} telat (-1 ❤️, sisa {$hearts}) → otomatis kocok {$rolledVal}!";
         return true;
     }
 
@@ -584,6 +626,9 @@ function publicState(array $room, ?int $myPlayerId): array
             'avatarUrl'   => $avatarFile ? ('./api.php?action=avatar&file=' . rawurlencode($avatarFile)) : null,
             'tokens'      => $p['tokens'],
             'finished'    => (bool)$p['finished'],
+            'isAfk'       => !empty($p['isAfk']),
+            'hearts'      => isset($p['hearts']) ? (int)$p['hearts'] : MAX_HEARTS,
+            'maxHearts'   => MAX_HEARTS,
             'rank'        => $p['rank'],
             'startOffset' => $cfg['startOffsets'][$idx] ?? 0,
         ];
@@ -614,6 +659,7 @@ function publicState(array $room, ?int $myPlayerId): array
         'validTokens'  => $room['validTokens'],
         'winners'         => $room['winners'],
         'lastEvent'       => $room['lastEvent'],
+        'lastSfx'         => $room['lastSfx'] ?? null,
         'chat'            => $room['chat'] ?? [],
         'version'         => $room['version'],
         'players'         => $players,
@@ -686,6 +732,8 @@ if ($action === 'create') {
         'consecutiveSixes' => 0,
         'validTokens'      => [],
         'winners'          => [],
+        'lastSfx'          => null,
+        'sfxSeq'           => 0,
         'chat'             => [],
         'chatSeq'          => 0,
         'botNextAt'        => null,
@@ -704,6 +752,8 @@ if ($action === 'create') {
                 'tokenHash'   => $tokenHash,
                 'tokens'      => array_fill(0, $tokenCount, -1),
                 'finished'    => false,
+                'isAfk'       => false,
+                'hearts'      => MAX_HEARTS,
                 'rank'        => null,
             ],
         ],
@@ -750,6 +800,8 @@ switch ($action) {
                 'tokenHash'   => hash('sha256', $newToken),
                 'tokens'      => array_fill(0, (int)$room['tokenCount'], -1),
                 'finished'    => false,
+                'isAfk'       => false,
+                'hearts'      => MAX_HEARTS,
                 'rank'        => null,
             ];
             $room['lastEvent'] = "{$name} bergabung ke room.";
@@ -783,6 +835,8 @@ switch ($action) {
                 'tokenHash'   => null,
                 'tokens'      => array_fill(0, (int)$room['tokenCount'], -1),
                 'finished'    => false,
+                'isAfk'       => false,
+                'hearts'      => MAX_HEARTS,
                 'rank'        => null,
             ];
             $room['lastEvent'] = "Bot {$id} ditambahkan.";
@@ -865,6 +919,7 @@ switch ($action) {
             if ($room['turnIndex'] !== $me || $room['turnPhase'] !== 'roll') {
                 respondError('Belum giliran Anda melempar dadu.');
             }
+            $room['players'][$me]['isAfk'] = false;
             performRoll($room, $me);
             $modified = true;
             return $me;
@@ -903,6 +958,8 @@ switch ($action) {
             foreach ($room['players'] as &$p) {
                 $p['tokens'] = array_fill(0, $tc, -1);
                 $p['finished'] = false;
+                $p['isAfk'] = false;
+                $p['hearts'] = MAX_HEARTS;
                 $p['rank'] = null;
             }
             unset($p);
@@ -957,6 +1014,67 @@ switch ($action) {
             if (count($room['chat']) > MAX_CHAT_MESSAGES) {
                 $room['chat'] = array_slice($room['chat'], -MAX_CHAT_MESSAGES);
             }
+            $modified = true;
+            return $me;
+        });
+        respond(publicState($out['room'], $out['result']));
+
+    case 'unafk':
+        $out = withRoom($code, function (array &$room, bool &$modified) use ($token) {
+            $me = findPlayerIndexByToken($room, $token);
+            if ($me === null) {
+                respondError('Sesi pemain tidak valid.', 403);
+            }
+            if ($room['phase'] !== 'playing') {
+                respondError('Game belum berjalan.');
+            }
+            $hearts = (int)($room['players'][$me]['hearts'] ?? MAX_HEARTS);
+            if ($hearts <= 0) {
+                respondError('Nyawa hati Anda sudah habis.');
+            }
+            $room['players'][$me]['isAfk'] = false;
+            $room['lastEvent'] = "{$room['players'][$me]['name']} kembali aktif!";
+            $modified = true;
+            return $me;
+        });
+        respond(publicState($out['room'], $out['result']));
+
+    case 'sfx':
+        $sfxId = (string)($input['sfxId'] ?? '');
+        $sfxLabels = [
+            'laugh' => '😂 Haha',
+            'clap'  => '👏 Mantap',
+            'sad'   => '😭 Yahh',
+            'gg'    => '🔥 GG',
+            'alert' => '😱 Awas!',
+            'horn'  => '📢 Gas!',
+        ];
+        if (!isset($sfxLabels[$sfxId])) {
+            respondError('Efek suara tidak dikenali.');
+        }
+
+        $out = withRoom($code, function (array &$room, bool &$modified) use ($token, $sfxId, $sfxLabels) {
+            $me = findPlayerIndexByToken($room, $token);
+            if ($me === null) {
+                respondError('Sesi pemain tidak valid.', 403);
+            }
+            $player = &$room['players'][$me];
+            $now = microtime(true);
+            $lastAt = (float)($player['lastSfxAt'] ?? 0);
+            if ($now - $lastAt < 1.5) {
+                respondError('Tunggu sebentar sebelum kirim suara lagi.', 429);
+            }
+            $player['lastSfxAt'] = $now;
+            $seq = (int)($room['sfxSeq'] ?? 0) + 1;
+            $room['sfxSeq'] = $seq;
+            $room['lastSfx'] = [
+                'seq'      => $seq,
+                'id'       => $sfxId,
+                'playerId' => $player['id'],
+                'name'     => $player['name'],
+                'color'    => $player['color'],
+            ];
+            $room['lastEvent'] = "{$player['name']} memutar {$sfxLabels[$sfxId]}";
             $modified = true;
             return $me;
         });

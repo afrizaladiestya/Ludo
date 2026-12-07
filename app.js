@@ -155,6 +155,8 @@
     turnTimerBar: document.getElementById('turn-timer-bar'),
     btnRoll: document.getElementById('btn-roll'),
     quickTokens: document.getElementById('quick-tokens'),
+    btnUnafk: document.getElementById('btn-unafk'),
+    sfxBar: document.getElementById('sfx-bar'),
     modalLeave: document.getElementById('modal-leave'),
     btnConfirmLeave: document.getElementById('btn-confirm-leave'),
     btnCancelLeave: document.getElementById('btn-cancel-leave'),
@@ -320,6 +322,43 @@
         tone(659, 0.12, 'square', 0.45, null, 0.11);
         tone(784, 0.12, 'square', 0.48, null, 0.22);
         tone(1046, 0.32, 'square', 0.55, null, 0.33);
+      },
+      playBoard(id) {
+        switch (id) {
+          case 'laugh':
+            [0, 0.09, 0.18, 0.27, 0.36].forEach((d, i) => {
+              tone(620 - i * 35, 0.065, 'square', 0.42, 480 - i * 30, d);
+            });
+            break;
+          case 'clap':
+            [0, 0.09, 0.17, 0.26, 0.35, 0.44].forEach((d, i) => {
+              diceClick(d, 1500 + (i % 2) * 500, 0.9);
+            });
+            break;
+          case 'sad':
+            tone(392, 0.2, 'sawtooth', 0.38, 370, 0);
+            tone(370, 0.2, 'sawtooth', 0.38, 349, 0.22);
+            tone(349, 0.2, 'sawtooth', 0.38, 330, 0.44);
+            tone(330, 0.45, 'sawtooth', 0.42, 240, 0.66);
+            break;
+          case 'gg':
+            tone(523, 0.09, 'square', 0.42, null, 0);
+            tone(659, 0.09, 'square', 0.44, null, 0.08);
+            tone(784, 0.09, 'square', 0.46, null, 0.16);
+            tone(1046, 0.28, 'square', 0.54, null, 0.24);
+            break;
+          case 'alert':
+            tone(880, 0.11, 'sawtooth', 0.44, 620, 0);
+            tone(880, 0.11, 'sawtooth', 0.44, 620, 0.14);
+            tone(988, 0.22, 'sawtooth', 0.5, null, 0.28);
+            break;
+          case 'horn':
+            tone(440, 0.12, 'sawtooth', 0.45, null, 0);
+            tone(554, 0.12, 'sawtooth', 0.35, null, 0);
+            tone(440, 0.32, 'sawtooth', 0.5, null, 0.15);
+            tone(554, 0.32, 'sawtooth', 0.38, null, 0.15);
+            break;
+        }
       }
     };
   })();
@@ -335,10 +374,12 @@
   let timeoutSyncSent = false;
   let lastVersion = -1;
   let lastSeenRollSeq = 0;
+  let lastSeenSfxSeq = 0;
   let lastRenderedChatSeq = 0;
   let lastChatSyncSeq = 0;
   let chatUnreadCount = 0;
   let chatSending = false;
+  let sfxCooling = false;
   let diceAnimating = false;
   let builtKey = null;
   let polyGeom = null;
@@ -896,13 +937,20 @@
       const avHtml = p.avatarUrl
         ? `<img src="${escapeHtml(p.avatarUrl)}" alt="">`
         : escapeHtml(p.avatarEmoji || '😎');
+      const maxH = p.maxHearts || 4;
+      const curH = typeof p.hearts === 'number' ? p.hearts : maxH;
+      const heartsStr = p.isBot ? '' : ('❤️'.repeat(curH) + '🤍'.repeat(Math.max(0, maxH - curH)));
+      const statusText = p.isAfk
+        ? '<span class="afk-badge">AFK</span>'
+        : (p.finished ? `Juara #${p.rank}` : `Gol: ${finishedCount}/${totalTokens}`);
       return `
-        <div class="p-chip c-${p.color} ${isActive ? 'active' : ''}">
+        <div class="p-chip c-${p.color} ${isActive ? 'active' : ''} ${p.isAfk ? 'is-afk' : ''}">
           <div class="p-chip-head">
             <span class="p-chip-av" style="border:1.5px solid ${COLOR_HEX[p.color]}">${avHtml}</span>
             <span class="p-chip-name" style="color:${COLOR_HEX[p.color]}">${escapeHtml(p.name)}${meMark}</span>
           </div>
-          <span class="p-chip-sub">${p.finished ? `Juara #${p.rank}` : `Gol: ${finishedCount}/${totalTokens}`}</span>
+          <span class="p-chip-sub">${statusText}</span>
+          ${heartsStr ? `<span class="p-chip-hearts">${heartsStr}</span>` : ''}
         </div>
       `;
     }).join('');
@@ -954,6 +1002,12 @@
       el.turnHint.textContent = 'Lihat hasil akhir';
     }
 
+    const myPlayer = state.players.find((p) => p.id === state.myPlayerId);
+    el.btnUnafk.classList.toggle('hidden', !(state.phase === 'playing' && myPlayer && myPlayer.isAfk && myPlayer.hearts > 0));
+    if (state.phase === 'playing' && myPlayer && myPlayer.isAfk && myPlayer.hearts <= 0) {
+      el.turnHint.textContent = 'Nyawa ❤️ Anda sudah habis (AFK)';
+    }
+
     el.btnRoll.disabled = !(isMyTurn && state.turnPhase === 'roll' && !busyAction);
     renderTokens(state);
 
@@ -975,12 +1029,20 @@
 
     renderChat(state, wasFirstSync);
 
+    const sfx = state.lastSfx;
+    if (sfx && sfx.seq > lastSeenSfxSeq) {
+      lastSeenSfxSeq = sfx.seq;
+      if (!wasFirstSync && sfx.playerId !== state.myPlayerId) {
+        Sound.playBoard(sfx.id);
+      }
+    }
+
     if (state.phase === 'finished') {
       const sorted = [...state.players].sort((a, b) => (a.rank || 99) - (b.rank || 99));
       el.winnerList.innerHTML = sorted.map((p) => `
         <li>
           <span>#${p.rank || '-'} <strong style="color:${COLOR_HEX[p.color]}">${escapeHtml(p.name)}</strong></span>
-          <span>${p.rank === 1 ? '🥇 Juara' : 'Selesai'}</span>
+          <span>${p.isAfk ? 'AFK' : (p.rank === 1 ? '🥇 Juara' : 'Selesai')}</span>
         </li>
       `).join('');
       const isHost = state.myPlayerId === state.hostId;
@@ -1082,6 +1144,7 @@
     roomState = null;
     lastVersion = -1;
     lastSeenRollSeq = 0;
+    lastSeenSfxSeq = 0;
     lastRenderedChatSeq = 0;
     lastChatSyncSeq = 0;
     chatUnreadCount = 0;
@@ -1280,6 +1343,32 @@
     }
   }
 
+  async function sendSfx(sfxId) {
+    if (!session || sfxCooling) return;
+    sfxCooling = true;
+    Sound.playBoard(sfxId);
+    const buttons = el.sfxBar.querySelectorAll('.sfx-btn');
+    buttons.forEach((b) => { b.disabled = true; });
+    setTimeout(() => {
+      sfxCooling = false;
+      buttons.forEach((b) => { b.disabled = false; });
+    }, 1500);
+
+    try {
+      const data = await api('sfx', {
+        code: session.code,
+        token: session.token,
+        sfxId
+      });
+      if (data.lastSfx) {
+        lastSeenSfxSeq = Math.max(lastSeenSfxSeq, data.lastSfx.seq);
+      }
+      renderState(data);
+    } catch (err) {
+      el.eventBanner.textContent = err.message;
+    }
+  }
+
   async function handleTokenClick(tokenIndex) {
     if (!session || busyAction) return;
     busyAction = true;
@@ -1359,6 +1448,23 @@
 
   el.chatPanel.querySelectorAll('.chat-chip').forEach((btn) => {
     btn.addEventListener('click', () => sendChatMessage(btn.dataset.msg));
+  });
+
+  el.sfxBar.querySelectorAll('.sfx-btn').forEach((btn) => {
+    btn.addEventListener('click', () => sendSfx(btn.dataset.sfx));
+  });
+
+  el.btnUnafk.addEventListener('click', async () => {
+    if (!session || busyAction) return;
+    busyAction = true;
+    try {
+      const data = await api('unafk', { code: session.code, token: session.token });
+      renderState(data);
+    } catch (err) {
+      el.eventBanner.textContent = err.message;
+    } finally {
+      busyAction = false;
+    }
   });
 
   el.btnCopyLink.addEventListener('click', async () => {

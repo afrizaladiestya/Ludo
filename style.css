@@ -444,6 +444,11 @@ select:focus {
   color: #ffffff;
 }
 
+.btn.warn-btn {
+  background: linear-gradient(135deg, #f59e0b, #d97706);
+  color: #0f172a;
+}
+
 .small-btn { padding: 8px 12px; font-size: 12px; }
 
 .divider {
@@ -602,6 +607,22 @@ select:focus {
 }
 
 .p-chip-sub { color: var(--muted); font-size: 10px; }
+
+.p-chip-hearts {
+  font-size: 9px;
+  line-height: 1.1;
+  letter-spacing: 0.04em;
+}
+
+.p-chip.is-afk {
+  opacity: 0.52;
+  border-style: dashed;
+}
+
+.afk-badge {
+  color: #fbbf24;
+  font-weight: 800;
+}
 
 .event-banner {
   background: #071912;
@@ -997,6 +1018,42 @@ select:focus {
   cursor: pointer;
 }
 
+/* SOUNDBOARD */
+.sfx-bar {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.sfx-btn {
+  padding: 8px 6px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: #0a2219;
+  color: #d1fae5;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: transform 0.1s, border-color 0.15s, background 0.15s;
+}
+
+.sfx-btn:hover {
+  border-color: var(--accent);
+  background: #0f2f23;
+}
+
+.sfx-btn:active {
+  transform: scale(0.94);
+}
+
+.sfx-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 /* LIVE CHAT */
 .chat-panel {
   background: var(--card);
@@ -1264,7 +1321,7 @@ select:focus {
   }
 
   .chat-messages {
-    height: clamp(78px, calc(100dvh - 515px), 150px);
+    height: clamp(62px, calc(100dvh - 585px), 130px);
   }
 
   .board {
