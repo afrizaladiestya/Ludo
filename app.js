@@ -216,6 +216,9 @@
     function unlock() {
       if (!enabled) return;
       getCtx();
+      if ('speechSynthesis' in window && typeof window.speechSynthesis.getVoices === 'function') {
+        try { window.speechSynthesis.getVoices(); } catch {}
+      }
     }
     window.addEventListener('pointerdown', unlock, { passive: true });
     window.addEventListener('keydown', unlock, { passive: true });
@@ -275,6 +278,9 @@
       toggle() {
         enabled = !enabled;
         el.btnSound.textContent = enabled ? '🔊' : '🔇';
+        if (!enabled && 'speechSynthesis' in window) {
+          try { window.speechSynthesis.cancel(); } catch {}
+        }
       },
       shake() {
         const offsets = [0, 0.065, 0.13, 0.20, 0.28, 0.36];
@@ -343,6 +349,34 @@
         tone(659, 0.12, 'square', 0.45, null, 0.11);
         tone(784, 0.12, 'square', 0.48, null, 0.22);
         tone(1046, 0.32, 'square', 0.55, null, 0.33);
+      },
+      remind(playerName, isMovePhase = false) {
+        if (!enabled) return;
+        tone(660, 0.08, 'triangle', 0.35, null, 0);
+        tone(880, 0.11, 'triangle', 0.4, null, 0.09);
+        if ('speechSynthesis' in window && typeof SpeechSynthesisUtterance !== 'undefined') {
+          try {
+            window.speechSynthesis.cancel();
+            const cleanName = String(playerName || 'Pemain').trim();
+            const msg = isMovePhase
+              ? `Woi ${cleanName}, pilih pion!`
+              : `Woi ${cleanName}, giliran kamu!`;
+            const u = new SpeechSynthesisUtterance(msg);
+            u.lang = 'id-ID';
+            u.rate = 1.02;
+            u.pitch = 1.05;
+            u.volume = 1.0;
+            const voices = window.speechSynthesis.getVoices ? window.speechSynthesis.getVoices() : [];
+            const idVoice = voices.find((v) => /^id/i.test(v.lang));
+            if (idVoice) u.voice = idVoice;
+            window.speechSynthesis.speak(u);
+          } catch {}
+        }
+      },
+      stopRemind() {
+        if ('speechSynthesis' in window) {
+          try { window.speechSynthesis.cancel(); } catch {}
+        }
       }
     };
   })();
@@ -355,10 +389,13 @@
   let timerDeadlineClient = null;
   let timerTotalMs = 20000;
   let lastTimerBeepSec = null;
+  let turnEpoch = 0;
+  let lastTurnSig = '';
+  let lastWarnTurnEpoch = 0;
   let timeoutSyncSent = false;
   let lastVersion = -1;
   let lastSeenRollSeq = 0;
-  let lastRenderedChatSeq = 0;
+  let lastRenderedChatSeq = '';
   let lastChatSyncSeq = 0;
   let chatUnreadCount = 0;
   let chatSending = false;
@@ -832,6 +869,11 @@
   }
 
   function renderState(state) {
+    if (session && state.myPlayerId === null) {
+      leaveRoom();
+      showError(el.homeError, 'Anda dikeluarkan dari room oleh pembuat room.');
+      return;
+    }
     roomState = state;
     const wasFirstSync = (lastVersion === -1);
     const isNewVersion = state.version !== lastVersion;
@@ -855,6 +897,7 @@
       el.lobbyCount.textContent = String(state.players.length);
       el.lobbyMax.textContent = String(state.maxPlayers);
 
+      const isHost = state.myPlayerId === state.hostId;
       el.lobbyPlayers.innerHTML = state.players.map((p) => {
         const badges = [];
         if (p.id === state.hostId) badges.push('Host');
@@ -863,18 +906,28 @@
         const avHtml = p.avatarUrl
           ? `<img src="${escapeHtml(p.avatarUrl)}" alt="">`
           : escapeHtml(p.avatarEmoji || '😎');
+        const kickHtml = (isHost && p.id !== state.hostId)
+          ? `<button type="button" class="kick-btn" data-id="${p.id}" title="Hapus ${escapeHtml(p.name)} dari room">✕</button>`
+          : '';
         return `
           <li class="player-item">
             <div class="player-left">
               <span class="avatar-circle avatar-sm" style="border-color:${COLOR_HEX[p.color]}">${avHtml}</span>
               <strong>${escapeHtml(p.name)}</strong>
             </div>
-            <span class="tag">${badges.join(' • ') || p.label}</span>
+            <div class="player-right">
+              <span class="tag">${badges.join(' • ') || p.label}</span>
+              ${kickHtml}
+            </div>
           </li>
         `;
       }).join('');
+      if (isHost) {
+        el.lobbyPlayers.querySelectorAll('.kick-btn').forEach((btn) => {
+          btn.addEventListener('click', () => handleLobbyAction('kick_player', { targetId: Number(btn.dataset.id) }));
+        });
+      }
 
-      const isHost = state.myPlayerId === state.hostId;
       el.hostControls.classList.toggle('hidden', !isHost);
       el.guestWait.classList.toggle('hidden', isHost);
 
@@ -983,7 +1036,14 @@
     if (state.phase === 'playing' && typeof state.turnRemainingMs === 'number') {
       timerTotalMs = (state.turnTimeoutSec || 20) * 1000;
       const serverDeadline = performance.now() + state.turnRemainingMs;
-      if (isNewVersion || timerDeadlineClient === null || Math.abs(serverDeadline - timerDeadlineClient) > 750) {
+      const turnSig = `${state.turnIndex}:${state.turnPhase}`;
+      const deadlineJumped = timerDeadlineClient === null || Math.abs(serverDeadline - timerDeadlineClient) > 750;
+      if (turnSig !== lastTurnSig || deadlineJumped) {
+        lastTurnSig = turnSig;
+        turnEpoch++;
+        Sound.stopRemind();
+      }
+      if (isNewVersion || deadlineJumped) {
         timerDeadlineClient = serverDeadline;
         lastTimerBeepSec = null;
         timeoutSyncSent = false;
@@ -992,6 +1052,8 @@
     } else {
       timerDeadlineClient = null;
       lastTimerBeepSec = null;
+      lastTurnSig = '';
+      Sound.stopRemind();
       updateTimerUI();
     }
 
@@ -1067,7 +1129,14 @@
     el.turnTimerBar.classList.toggle('warn', isWarn);
 
     const activePlayer = roomState.players[roomState.turnIndex];
-    const isMyTurn = activePlayer && activePlayer.id === roomState.myPlayerId;
+    const isMyTurn = activePlayer && !activePlayer.isBot && activePlayer.id === roomState.myPlayerId;
+    if (isMyTurn && leftSec <= 10 && leftSec > 0 && lastWarnTurnEpoch !== turnEpoch) {
+      lastWarnTurnEpoch = turnEpoch;
+      Sound.remind(activePlayer.name, roomState.turnPhase === 'move');
+      if (navigator.vibrate) {
+        try { navigator.vibrate([120, 70, 120]); } catch {}
+      }
+    }
     if (isMyTurn && isDanger && leftSec > 0 && leftSec !== lastTimerBeepSec) {
       lastTimerBeepSec = leftSec;
       Sound.tick();
@@ -1107,6 +1176,9 @@
     stopPolling();
     stopUiTimer();
     cancelVoiceRecord();
+    Sound.stopRemind();
+    lastTurnSig = '';
+    lastWarnTurnEpoch = 0;
     clearChatToast();
     setChatStatus('');
     el.chatPanel.classList.add('is-collapsed');
@@ -1119,7 +1191,7 @@
     roomState = null;
     lastVersion = -1;
     lastSeenRollSeq = 0;
-    lastRenderedChatSeq = 0;
+    lastRenderedChatSeq = '';
     lastChatSyncSeq = 0;
     chatUnreadCount = 0;
     el.chatMessages.innerHTML = '<div class="chat-empty">Belum ada obrolan. Sapa teman mabar!</div>';
@@ -1196,12 +1268,12 @@
     }
   }
 
-  async function handleLobbyAction(action) {
+  async function handleLobbyAction(action, extra = {}) {
     if (!session || busyAction) return;
     clearErrors();
     busyAction = true;
     try {
-      const data = await api(action, { code: session.code, token: session.token });
+      const data = await api(action, { code: session.code, token: session.token, ...extra });
       renderState(data);
     } catch (err) {
       showError(el.lobbyError, err.message);
@@ -1212,6 +1284,7 @@
 
   async function handleRoll() {
     if (!session || busyAction) return;
+    Sound.stopRemind();
     busyAction = true;
     el.btnRoll.disabled = true;
 
@@ -1263,9 +1336,10 @@
   function renderChat(state, isFirstSync) {
     const list = Array.isArray(state.chat) ? state.chat : [];
     const latestSeq = list.length ? list[list.length - 1].seq : 0;
+    const chatSig = list.length ? `${list[0].seq}:${latestSeq}:${list.length}` : 'empty';
 
-    if (latestSeq !== lastRenderedChatSeq) {
-      lastRenderedChatSeq = latestSeq;
+    if (chatSig !== lastRenderedChatSeq) {
+      lastRenderedChatSeq = chatSig;
       if (list.length === 0) {
         el.chatMessages.innerHTML = '<div class="chat-empty">Belum ada obrolan. Sapa teman mabar!</div>';
         el.chatPreview.textContent = 'Belum ada pesan';
@@ -1646,6 +1720,7 @@
 
   async function handleTokenClick(tokenIndex) {
     if (!session || busyAction) return;
+    Sound.stopRemind();
     busyAction = true;
     try {
       const data = await api('move', {
@@ -1662,10 +1737,24 @@
     }
   }
 
+  async function handleConfirmLeave() {
+    el.btnConfirmLeave.disabled = true;
+    try {
+      if (session && roomState && roomState.phase === 'lobby') {
+        await api('leave', { code: session.code, token: session.token });
+      }
+    } catch {
+      // Tetap keluar di sisi klien meski server gagal dijangkau
+    } finally {
+      el.btnConfirmLeave.disabled = false;
+      leaveRoom();
+    }
+  }
+
   el.btnSound.addEventListener('click', () => Sound.toggle());
   el.btnLeave.addEventListener('click', () => el.modalLeave.classList.remove('hidden'));
   el.btnCancelLeave.addEventListener('click', () => el.modalLeave.classList.add('hidden'));
-  el.btnConfirmLeave.addEventListener('click', leaveRoom);
+  el.btnConfirmLeave.addEventListener('click', handleConfirmLeave);
 
   el.emojiChoices.querySelectorAll('.emoji-btn').forEach((btn) => {
     btn.addEventListener('click', () => {

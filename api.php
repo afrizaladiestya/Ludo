@@ -21,12 +21,13 @@ const MAX_PLAYERS = 8;
 const MAX_ACTIVE_ROOMS = 50;
 const TURN_TIMEOUT_SECONDS = 20;
 const MAX_HEARTS = 4;
-const MAX_CHAT_MESSAGES = 25;
-const MAX_VOICE_BYTES = 786432; // 768 KB (~10 detik suara HP/laptop)
+const MAX_CHAT_MESSAGES = 10;
+const CHAT_TTL_SECONDS = 120; // 2 menit umur data chat & file suara
+const MAX_VOICE_BYTES = 393216; // 384 KB (~10 detik suara HP/laptop)
 const ROOMS_DIR = __DIR__ . '/data/rooms';
 const AVATARS_DIR = __DIR__ . '/data/avatars';
 const VOICES_DIR = __DIR__ . '/data/voices';
-const ROOM_TTL_SECONDS = 21600; // 6 jam
+const ROOM_TTL_SECONDS = 7200; // 2 jam
 
 if (!is_dir(ROOMS_DIR)) {
     @mkdir(ROOMS_DIR, 0775, true);
@@ -147,25 +148,104 @@ function generateRoomCode(): string
     return $code;
 }
 
+function deleteRoomFiles(string $code): void
+{
+    @unlink(roomFilePath($code));
+    foreach (glob(AVATARS_DIR . '/' . $code . '_*.*') ?: [] as $avFile) {
+        @unlink($avFile);
+    }
+    foreach (glob(VOICES_DIR . '/' . $code . '_*.*') ?: [] as $vcFile) {
+        @unlink($vcFile);
+    }
+}
+
+function cleanupExpiredVoices(): void
+{
+    $voiceCutoff = time() - CHAT_TTL_SECONDS;
+    foreach (glob(VOICES_DIR . '/*.*') ?: [] as $vcFile) {
+        if (@filemtime($vcFile) < $voiceCutoff) {
+            @unlink($vcFile);
+        }
+    }
+}
+
 function cleanupOldRooms(): void
 {
     $files = glob(ROOMS_DIR . '/*.json');
-    if (!$files) {
-        return;
-    }
-    $cutoff = time() - ROOM_TTL_SECONDS;
-    foreach ($files as $file) {
-        if (@filemtime($file) < $cutoff) {
-            $code = basename($file, '.json');
-            @unlink($file);
-            foreach (glob(AVATARS_DIR . '/' . $code . '_*.*') ?: [] as $avFile) {
-                @unlink($avFile);
-            }
-            foreach (glob(VOICES_DIR . '/' . $code . '_*.*') ?: [] as $vcFile) {
-                @unlink($vcFile);
+    if ($files) {
+        $cutoff = time() - ROOM_TTL_SECONDS;
+        foreach ($files as $file) {
+            if (@filemtime($file) < $cutoff) {
+                deleteRoomFiles(basename($file, '.json'));
             }
         }
     }
+    cleanupExpiredVoices();
+}
+
+function unlinkVoiceFromMessage(array $msg): void
+{
+    if (!empty($msg['voiceUrl']) && preg_match('/file=([A-Z0-9]+_\d+\.[a-z0-9]+)/', (string)$msg['voiceUrl'], $fm)) {
+        @unlink(VOICES_DIR . '/' . basename($fm[1]));
+    }
+}
+
+function pruneExpiredChat(array &$room): bool
+{
+    if (empty($room['chat']) || !is_array($room['chat'])) {
+        return false;
+    }
+    $cutoff = time() - CHAT_TTL_SECONDS;
+    $kept = [];
+    $changed = false;
+    foreach ($room['chat'] as $msg) {
+        $ts = (int)($msg['ts'] ?? 0);
+        if ($ts > 0 && $ts < $cutoff) {
+            unlinkVoiceFromMessage($msg);
+            $changed = true;
+            continue;
+        }
+        $kept[] = $msg;
+    }
+    if (count($kept) > MAX_CHAT_MESSAGES) {
+        $overflow = array_slice($kept, 0, count($kept) - MAX_CHAT_MESSAGES);
+        foreach ($overflow as $oldMsg) {
+            unlinkVoiceFromMessage($oldMsg);
+        }
+        $kept = array_slice($kept, -MAX_CHAT_MESSAGES);
+        $changed = true;
+    }
+    if ($changed) {
+        $room['chat'] = $kept;
+    }
+    return $changed;
+}
+
+function removeLobbyPlayer(array &$room, int $targetId): array
+{
+    $removed = $room['players'][$targetId];
+    if (!empty($removed['avatarFile'])) {
+        @unlink(AVATARS_DIR . '/' . basename((string)$removed['avatarFile']));
+    }
+    array_splice($room['players'], $targetId, 1);
+    if ($targetId === $room['hostId']) {
+        $newHost = 0;
+        foreach ($room['players'] as $idx => $p) {
+            if (empty($p['isBot'])) {
+                $newHost = $idx;
+                break;
+            }
+        }
+        $room['hostId'] = $newHost;
+    } elseif ($targetId < $room['hostId']) {
+        $room['hostId']--;
+    }
+    foreach ($room['players'] as $idx => &$p) {
+        $p['id'] = $idx;
+        $p['color'] = ALL_COLORS[$idx];
+    }
+    unset($p);
+    return $removed;
 }
 
 function sanitizeAvatarEmoji(string $emoji): string
@@ -750,7 +830,7 @@ if ($action === 'voice') {
 
     header('Content-Type: ' . $mime);
     header('Accept-Ranges: bytes');
-    header('Cache-Control: public, max-age=21600');
+    header('Cache-Control: public, max-age=' . CHAT_TTL_SECONDS);
 
     // Dukungan HTTP Range wajib agar Safari iOS mau memutar audio
     if (!empty($_SERVER['HTTP_RANGE']) && preg_match('/bytes=(\d*)-(\d*)/', $_SERVER['HTTP_RANGE'], $rm)) {
@@ -878,7 +958,8 @@ switch ($action) {
                 respondError('Room sudah penuh (maksimal ' . MAX_PLAYERS . ' pemain).');
             }
             $id = count($room['players']);
-            $avatarFile = saveAvatarPhoto($code, $id, $avatarData);
+            $avatarSeq = ($id * 10000) + random_int(100, 9999);
+            $avatarFile = saveAvatarPhoto($code, $avatarSeq, $avatarData);
             $room['players'][] = [
                 'id'          => $id,
                 'color'       => ALL_COLORS[$id],
@@ -959,6 +1040,54 @@ switch ($action) {
             respondError('Tidak ada Bot untuk dihapus.');
         });
         respond(publicState($out['room'], $out['result']));
+
+    case 'kick_player':
+        $targetId = isset($input['targetId']) ? (int)$input['targetId'] : -1;
+        $out = withRoom($code, function (array &$room, bool &$modified) use ($token, $targetId) {
+            $me = findPlayerIndexByToken($room, $token);
+            if ($me === null || $me !== $room['hostId']) {
+                respondError('Hanya pembuat room yang bisa menghapus pemain.', 403);
+            }
+            if ($room['phase'] !== 'lobby') {
+                respondError('Tidak bisa menghapus pemain setelah game dimulai.');
+            }
+            if ($targetId === $room['hostId'] || !isset($room['players'][$targetId])) {
+                respondError('Pemain tidak valid untuk dihapus.');
+            }
+            $removed = removeLobbyPlayer($room, $targetId);
+            $room['lastEvent'] = "{$removed['name']} dihapus dari room.";
+            $modified = true;
+            return findPlayerIndexByToken($room, $token);
+        });
+        respond(publicState($out['room'], $out['result']));
+
+    case 'leave':
+        $deleteRoom = false;
+        withRoom($code, function (array &$room, bool &$modified) use ($token, &$deleteRoom) {
+            $me = findPlayerIndexByToken($room, $token);
+            if ($me === null || $room['phase'] !== 'lobby') {
+                return null;
+            }
+            $removed = removeLobbyPlayer($room, $me);
+            $hasHuman = false;
+            foreach ($room['players'] as $p) {
+                if (empty($p['isBot'])) {
+                    $hasHuman = true;
+                    break;
+                }
+            }
+            if (!$hasHuman) {
+                $deleteRoom = true;
+                return null;
+            }
+            $room['lastEvent'] = "{$removed['name']} keluar dari room.";
+            $modified = true;
+            return null;
+        });
+        if ($deleteRoom) {
+            deleteRoomFiles($code);
+        }
+        respond(['ok' => true]);
 
     case 'start':
         $out = withRoom($code, function (array &$room, bool &$modified) use ($token) {
@@ -1100,9 +1229,7 @@ switch ($action) {
                 'text'     => $cleanText,
                 'ts'       => time(),
             ];
-            if (count($room['chat']) > MAX_CHAT_MESSAGES) {
-                $room['chat'] = array_slice($room['chat'], -MAX_CHAT_MESSAGES);
-            }
+            pruneExpiredChat($room);
             $modified = true;
             return $me;
         });
@@ -1117,8 +1244,9 @@ switch ($action) {
         }
         $fileInfo = $_FILES['audio'];
         if ($fileInfo['size'] < 64 || $fileInfo['size'] > MAX_VOICE_BYTES) {
-            respondError('Ukuran rekaman suara terlalu besar (maks. 768 KB / 10 detik).');
+            respondError('Ukuran rekaman suara terlalu besar (maks. 384 KB / 10 detik).');
         }
+        cleanupExpiredVoices();
         if (!is_dir(VOICES_DIR)) {
             @mkdir(VOICES_DIR, 0775, true);
         }
@@ -1171,15 +1299,7 @@ switch ($action) {
                 'duration' => $duration,
                 'ts'       => time(),
             ];
-            if (count($room['chat']) > MAX_CHAT_MESSAGES) {
-                $removed = array_slice($room['chat'], 0, count($room['chat']) - MAX_CHAT_MESSAGES);
-                foreach ($removed as $oldMsg) {
-                    if (!empty($oldMsg['voiceUrl']) && preg_match('/file=([A-Z0-9]+_\d+\.[a-z0-9]+)/', $oldMsg['voiceUrl'], $fm)) {
-                        @unlink(VOICES_DIR . '/' . basename($fm[1]));
-                    }
-                }
-                $room['chat'] = array_slice($room['chat'], -MAX_CHAT_MESSAGES);
-            }
+            pruneExpiredChat($room);
             $modified = true;
             return $me;
         });
@@ -1206,8 +1326,14 @@ switch ($action) {
         respond(publicState($out['room'], $out['result']));
 
     case 'state':
+        if (random_int(1, 30) === 1) {
+            cleanupExpiredVoices();
+        }
         $out = withRoom($code, function (array &$room, bool &$modified) use ($token) {
             if (maybeRunBotStep($room) || maybeRunTurnTimeout($room)) {
+                $modified = true;
+            }
+            if (pruneExpiredChat($room)) {
                 $modified = true;
             }
             return findPlayerIndexByToken($room, $token);
