@@ -161,6 +161,8 @@
     modalFinish: document.getElementById('modal-finish'),
     appFooter: document.getElementById('app-footer'),
     chatPanel: document.getElementById('chat-panel'),
+    chatBackdrop: document.getElementById('chat-backdrop'),
+    chatToast: document.getElementById('chat-toast'),
     btnChatToggle: document.getElementById('btn-chat-toggle'),
     chatPreview: document.getElementById('chat-preview'),
     chatUnread: document.getElementById('chat-unread'),
@@ -1104,6 +1106,9 @@
     stopPolling();
     stopUiTimer();
     cancelVoiceRecord();
+    clearChatToast();
+    el.chatPanel.classList.add('is-collapsed');
+    el.chatBackdrop.classList.add('hidden');
     if (voiceAudio) {
       voiceAudio.pause();
       voiceAudio = null;
@@ -1294,8 +1299,55 @@
           chatUnreadCount += incoming.length;
           el.chatUnread.textContent = String(chatUnreadCount);
           el.chatUnread.classList.remove('hidden');
+          showChatToast(incoming[incoming.length - 1]);
         }
       }
+    }
+  }
+
+  let chatToastTimer = null;
+
+  function clearChatToast() {
+    if (chatToastTimer) {
+      clearTimeout(chatToastTimer);
+      chatToastTimer = null;
+    }
+    el.chatToast.classList.add('hidden');
+    el.chatToast.innerHTML = '';
+  }
+
+  function showChatToast(msg) {
+    if (!msg) return;
+    clearChatToast();
+    const author = `<strong style="color:${COLOR_HEX[msg.color] || '#6ee7b7'}">${escapeHtml(msg.name)}:</strong>`;
+    if (msg.voiceUrl) {
+      const dur = msg.duration || 1;
+      el.chatToast.innerHTML = `<span class="chat-toast-text">${author} Pesan suara</span><button type="button" class="voice-play-btn" data-url="${escapeHtml(msg.voiceUrl)}" data-dur="${dur}">▶ 🎤 ${dur}d</button>`;
+      const playBtn = el.chatToast.querySelector('.voice-play-btn');
+      if (playBtn) {
+        playBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (chatToastTimer) clearTimeout(chatToastTimer);
+          chatToastTimer = setTimeout(clearChatToast, (Number(dur) + 2) * 1000);
+          playVoiceNote(playBtn);
+        });
+      }
+    } else {
+      el.chatToast.innerHTML = `<span class="chat-toast-text">${author} ${escapeHtml(msg.text)}</span>`;
+    }
+    el.chatToast.classList.remove('hidden');
+    chatToastTimer = setTimeout(clearChatToast, msg.voiceUrl ? 7000 : 4200);
+  }
+
+  function setMobileChatOpen(open) {
+    if (window.innerWidth >= 880) return;
+    el.chatPanel.classList.toggle('is-collapsed', !open);
+    el.chatBackdrop.classList.toggle('hidden', !open);
+    if (open) {
+      clearChatToast();
+      chatUnreadCount = 0;
+      el.chatUnread.classList.add('hidden');
+      el.chatMessages.scrollTop = el.chatMessages.scrollHeight;
     }
   }
 
@@ -1603,14 +1655,10 @@
 
   el.btnChatToggle.addEventListener('click', () => {
     if (window.innerWidth >= 880) return;
-    el.chatPanel.classList.toggle('is-collapsed');
-    if (!el.chatPanel.classList.contains('is-collapsed')) {
-      chatUnreadCount = 0;
-      el.chatUnread.classList.add('hidden');
-      el.chatMessages.scrollTop = el.chatMessages.scrollHeight;
-      el.chatInput.focus();
-    }
+    setMobileChatOpen(el.chatPanel.classList.contains('is-collapsed'));
   });
+  el.chatBackdrop.addEventListener('click', () => setMobileChatOpen(false));
+  el.chatToast.addEventListener('click', () => setMobileChatOpen(true));
 
   el.chatForm.addEventListener('submit', async (e) => {
     e.preventDefault();

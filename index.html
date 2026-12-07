@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>Ludo Multiplayer - Erzet Works</title>
   <link rel="icon" type="image/svg+xml" href="./assets/favicon.svg?v=1">
-  <link rel="stylesheet" href="style.css?v=25">
+  <link rel="stylesheet" href="style.css?v=26">
 </head>
 <body>
   <!-- SPLASH SCREEN -->
@@ -168,11 +168,15 @@
         <div class="dock-credit"><strong>Aquadeesss</strong></div>
       </div>
 
+      <div id="chat-backdrop" class="chat-backdrop hidden"></div>
+      <div id="chat-toast" class="chat-toast hidden"></div>
+
       <div id="chat-panel" class="chat-panel is-collapsed">
         <button id="btn-chat-toggle" type="button" class="chat-header">
           <span class="chat-title">💬 Live Chat</span>
           <span id="chat-preview" class="chat-preview">Belum ada pesan</span>
           <span id="chat-unread" class="chat-unread hidden">0</span>
+          <span class="chat-close-tag">✕ Tutup</span>
         </button>
         <div class="chat-body">
           <div id="chat-messages" class="chat-messages">
@@ -226,6 +230,6 @@
     <footer id="app-footer" class="app-footer"><strong>Aquadeesss</strong></footer>
   </div>
 
-  <script src="app.js?v=25"></script>
+  <script src="app.js?v=26"></script>
 </body>
 </html>
