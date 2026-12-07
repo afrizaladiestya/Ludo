@@ -22,8 +22,10 @@ const MAX_ACTIVE_ROOMS = 50;
 const TURN_TIMEOUT_SECONDS = 20;
 const MAX_HEARTS = 4;
 const MAX_CHAT_MESSAGES = 25;
+const MAX_VOICE_BYTES = 184320; // 180 KB (~10 detik suara terkompres)
 const ROOMS_DIR = __DIR__ . '/data/rooms';
 const AVATARS_DIR = __DIR__ . '/data/avatars';
+const VOICES_DIR = __DIR__ . '/data/voices';
 const ROOM_TTL_SECONDS = 21600; // 6 jam
 
 if (!is_dir(ROOMS_DIR)) {
@@ -31,6 +33,9 @@ if (!is_dir(ROOMS_DIR)) {
 }
 if (!is_dir(AVATARS_DIR)) {
     mkdir(AVATARS_DIR, 0775, true);
+}
+if (!is_dir(VOICES_DIR)) {
+    mkdir(VOICES_DIR, 0775, true);
 }
 
 function getBoardConfig(int $playerCount): array
@@ -155,6 +160,9 @@ function cleanupOldRooms(): void
             @unlink($file);
             foreach (glob(AVATARS_DIR . '/' . $code . '_*.*') ?: [] as $avFile) {
                 @unlink($avFile);
+            }
+            foreach (glob(VOICES_DIR . '/' . $code . '_*.*') ?: [] as $vcFile) {
+                @unlink($vcFile);
             }
         }
     }
@@ -312,8 +320,31 @@ function advanceTurn(array &$room): void
     scheduleBotIfNeeded($room);
 }
 
+function calcPlayerStepsDone(array $player, int $goalProgress): int
+{
+    $done = 0;
+    foreach ($player['tokens'] ?? [] as $p) {
+        if ($p >= 0) {
+            $done += min($goalProgress + 1, $p + 1);
+        }
+    }
+    return $done;
+}
+
+function calcPlayerProgressPct(array $player, int $goalProgress): int
+{
+    $tokens = $player['tokens'] ?? [];
+    $total = count($tokens) * ($goalProgress + 1);
+    if ($total <= 0) {
+        return 0;
+    }
+    return (int)round((calcPlayerStepsDone($player, $goalProgress) / $total) * 100);
+}
+
 function finishGameIfOneActiveRemains(array &$room, string $reasonEvent): bool
 {
+    $cfg = activeBoardConfig($room);
+    $goalProg = $cfg['goalProgress'];
     $active = [];
     foreach ($room['players'] as $idx => $p) {
         if (!$p['finished'] && empty($p['isAfk'])) {
@@ -329,14 +360,28 @@ function finishGameIfOneActiveRemains(array &$room, string $reasonEvent): bool
         $room['winners'][] = $room['players'][$lastIdx]['id'];
         $room['players'][$lastIdx]['rank'] = count($room['winners']);
     }
-    foreach ($room['players'] as &$p) {
+
+    // Urutkan pemain AFK/belum finis berdasarkan progres pion terjauh (%)
+    $remainingIndices = [];
+    foreach ($room['players'] as $idx => $p) {
         if (!$p['finished']) {
-            $p['finished'] = true;
-            $room['winners'][] = $p['id'];
-            $p['rank'] = count($room['winners']);
+            $remainingIndices[] = $idx;
         }
     }
-    unset($p);
+    usort($remainingIndices, function (int $a, int $b) use ($room, $goalProg): int {
+        $stepsA = calcPlayerStepsDone($room['players'][$a], $goalProg);
+        $stepsB = calcPlayerStepsDone($room['players'][$b], $goalProg);
+        if ($stepsA !== $stepsB) {
+            return $stepsB <=> $stepsA;
+        }
+        return $room['players'][$a]['id'] <=> $room['players'][$b]['id'];
+    });
+    foreach ($remainingIndices as $idx) {
+        $room['players'][$idx]['finished'] = true;
+        $room['winners'][] = $room['players'][$idx]['id'];
+        $room['players'][$idx]['rank'] = count($room['winners']);
+    }
+
     $room['phase'] = 'finished';
     $room['turnPhase'] = 'done';
     $room['validTokens'] = [];
@@ -629,6 +674,7 @@ function publicState(array $room, ?int $myPlayerId): array
             'isAfk'       => !empty($p['isAfk']),
             'hearts'      => isset($p['hearts']) ? (int)$p['hearts'] : MAX_HEARTS,
             'maxHearts'   => MAX_HEARTS,
+            'progressPct' => calcPlayerProgressPct($p, $cfg['goalProgress']),
             'rank'        => $p['rank'],
             'startOffset' => $cfg['startOffsets'][$idx] ?? 0,
         ];
@@ -659,7 +705,6 @@ function publicState(array $room, ?int $myPlayerId): array
         'validTokens'  => $room['validTokens'],
         'winners'         => $room['winners'],
         'lastEvent'       => $room['lastEvent'],
-        'lastSfx'         => $room['lastSfx'] ?? null,
         'chat'            => $room['chat'] ?? [],
         'version'         => $room['version'],
         'players'         => $players,
@@ -684,6 +729,52 @@ if ($action === 'avatar') {
     $mime = ($ext === 'png') ? 'image/png' : (($ext === 'webp') ? 'image/webp' : 'image/jpeg');
     header('Content-Type: ' . $mime);
     header('Cache-Control: public, max-age=21600');
+    readfile($path);
+    exit;
+}
+
+if ($action === 'voice') {
+    $file = basename((string)($input['file'] ?? ''));
+    if (!preg_match('/^[A-Z0-9]{4,6}_\d+\.(webm|ogg|mp4|m4a)$/', $file)) {
+        http_response_code(404);
+        exit;
+    }
+    $path = VOICES_DIR . '/' . $file;
+    if (!is_file($path)) {
+        http_response_code(404);
+        exit;
+    }
+    $size = filesize($path);
+    $ext = pathinfo($file, PATHINFO_EXTENSION);
+    $mime = ($ext === 'ogg') ? 'audio/ogg' : (($ext === 'mp4' || $ext === 'm4a') ? 'audio/mp4' : 'audio/webm');
+
+    header('Content-Type: ' . $mime);
+    header('Accept-Ranges: bytes');
+    header('Cache-Control: public, max-age=21600');
+
+    // Dukungan HTTP Range wajib agar Safari iOS mau memutar audio
+    if (!empty($_SERVER['HTTP_RANGE']) && preg_match('/bytes=(\d*)-(\d*)/', $_SERVER['HTTP_RANGE'], $rm)) {
+        $start = ($rm[1] !== '') ? (int)$rm[1] : 0;
+        $end = ($rm[2] !== '') ? min($size - 1, (int)$rm[2]) : ($size - 1);
+        if ($start > $end || $start >= $size) {
+            http_response_code(416);
+            header("Content-Range: bytes */{$size}");
+            exit;
+        }
+        $length = $end - $start + 1;
+        http_response_code(206);
+        header("Content-Range: bytes {$start}-{$end}/{$size}");
+        header('Content-Length: ' . $length);
+        $fp = fopen($path, 'rb');
+        if ($fp) {
+            fseek($fp, $start);
+            echo fread($fp, $length);
+            fclose($fp);
+        }
+        exit;
+    }
+
+    header('Content-Length: ' . $size);
     readfile($path);
     exit;
 }
@@ -732,8 +823,6 @@ if ($action === 'create') {
         'consecutiveSixes' => 0,
         'validTokens'      => [],
         'winners'          => [],
-        'lastSfx'          => null,
-        'sfxSeq'           => 0,
         'chat'             => [],
         'chatSeq'          => 0,
         'botNextAt'        => null,
@@ -1019,6 +1108,74 @@ switch ($action) {
         });
         respond(publicState($out['room'], $out['result']));
 
+    case 'voice_chat':
+        if (empty($_FILES['audio']) || $_FILES['audio']['error'] !== UPLOAD_ERR_OK) {
+            respondError('Rekaman suara gagal diterima server.');
+        }
+        $fileInfo = $_FILES['audio'];
+        if ($fileInfo['size'] < 64 || $fileInfo['size'] > MAX_VOICE_BYTES) {
+            respondError('Ukuran rekaman suara terlalu besar (maks. 180 KB / 10 detik).');
+        }
+        $mimeRaw = strtolower((string)($input['mime'] ?? $fileInfo['type'] ?? ''));
+        $ext = 'webm';
+        if (strpos($mimeRaw, 'ogg') !== false) {
+            $ext = 'ogg';
+        } elseif (strpos($mimeRaw, 'mp4') !== false || strpos($mimeRaw, 'm4a') !== false || strpos($mimeRaw, 'aac') !== false) {
+            $ext = 'mp4';
+        }
+        $duration = max(1, min(10, (int)($input['duration'] ?? 1)));
+        $tmpName = $fileInfo['tmp_name'];
+
+        $out = withRoom($code, function (array &$room, bool &$modified) use ($token, $tmpName, $ext, $duration, $code) {
+            $me = findPlayerIndexByToken($room, $token);
+            if ($me === null) {
+                respondError('Sesi pemain tidak valid.', 403);
+            }
+            $player = &$room['players'][$me];
+            $now = microtime(true);
+            $lastAt = (float)($player['lastVoiceAt'] ?? 0);
+            if ($now - $lastAt < 2.0) {
+                respondError('Tunggu sebentar sebelum kirim suara lagi.', 429);
+            }
+            $player['lastVoiceAt'] = $now;
+
+            $seq = (int)($room['chatSeq'] ?? 0) + 1;
+            $room['chatSeq'] = $seq;
+            $filename = $code . '_' . $seq . '.' . $ext;
+            $dest = VOICES_DIR . '/' . $filename;
+
+            $bytes = @file_get_contents($tmpName);
+            if ($bytes === false || @file_put_contents($dest, $bytes) === false) {
+                respondError('Gagal menyimpan rekaman suara.', 500);
+            }
+
+            if (!isset($room['chat']) || !is_array($room['chat'])) {
+                $room['chat'] = [];
+            }
+            $room['chat'][] = [
+                'seq'      => $seq,
+                'playerId' => $player['id'],
+                'name'     => $player['name'],
+                'color'    => $player['color'],
+                'text'     => '',
+                'voiceUrl' => './api.php?action=voice&file=' . rawurlencode($filename),
+                'duration' => $duration,
+                'ts'       => time(),
+            ];
+            if (count($room['chat']) > MAX_CHAT_MESSAGES) {
+                $removed = array_slice($room['chat'], 0, count($room['chat']) - MAX_CHAT_MESSAGES);
+                foreach ($removed as $oldMsg) {
+                    if (!empty($oldMsg['voiceUrl']) && preg_match('/file=([A-Z0-9]+_\d+\.[a-z0-9]+)/', $oldMsg['voiceUrl'], $fm)) {
+                        @unlink(VOICES_DIR . '/' . basename($fm[1]));
+                    }
+                }
+                $room['chat'] = array_slice($room['chat'], -MAX_CHAT_MESSAGES);
+            }
+            $modified = true;
+            return $me;
+        });
+        respond(publicState($out['room'], $out['result']));
+
     case 'unafk':
         $out = withRoom($code, function (array &$room, bool &$modified) use ($token) {
             $me = findPlayerIndexByToken($room, $token);
@@ -1034,47 +1191,6 @@ switch ($action) {
             }
             $room['players'][$me]['isAfk'] = false;
             $room['lastEvent'] = "{$room['players'][$me]['name']} kembali aktif!";
-            $modified = true;
-            return $me;
-        });
-        respond(publicState($out['room'], $out['result']));
-
-    case 'sfx':
-        $sfxId = (string)($input['sfxId'] ?? '');
-        $sfxLabels = [
-            'laugh' => '😂 Haha',
-            'clap'  => '👏 Mantap',
-            'sad'   => '😭 Yahh',
-            'gg'    => '🔥 GG',
-            'alert' => '😱 Awas!',
-            'horn'  => '📢 Gas!',
-        ];
-        if (!isset($sfxLabels[$sfxId])) {
-            respondError('Efek suara tidak dikenali.');
-        }
-
-        $out = withRoom($code, function (array &$room, bool &$modified) use ($token, $sfxId, $sfxLabels) {
-            $me = findPlayerIndexByToken($room, $token);
-            if ($me === null) {
-                respondError('Sesi pemain tidak valid.', 403);
-            }
-            $player = &$room['players'][$me];
-            $now = microtime(true);
-            $lastAt = (float)($player['lastSfxAt'] ?? 0);
-            if ($now - $lastAt < 1.5) {
-                respondError('Tunggu sebentar sebelum kirim suara lagi.', 429);
-            }
-            $player['lastSfxAt'] = $now;
-            $seq = (int)($room['sfxSeq'] ?? 0) + 1;
-            $room['sfxSeq'] = $seq;
-            $room['lastSfx'] = [
-                'seq'      => $seq,
-                'id'       => $sfxId,
-                'playerId' => $player['id'],
-                'name'     => $player['name'],
-                'color'    => $player['color'],
-            ];
-            $room['lastEvent'] = "{$player['name']} memutar {$sfxLabels[$sfxId]}";
             $modified = true;
             return $me;
         });

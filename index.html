@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>Ludo Multiplayer - Erzet Works</title>
-  <link rel="stylesheet" href="style.css?v=17">
+  <link rel="stylesheet" href="style.css?v=25">
 </head>
 <body>
   <!-- SPLASH SCREEN -->
@@ -163,16 +163,7 @@
           </div>
           <button id="btn-roll" class="btn primary roll-btn" disabled>LEMPAR DADU</button>
         </div>
-        <div id="quick-tokens" class="quick-tokens hidden"></div>
         <button id="btn-unafk" type="button" class="btn warn-btn full hidden">Anda sedang AFK • Klik untuk Aktif Kembali</button>
-        <div id="sfx-bar" class="sfx-bar" aria-label="Soundboard">
-          <button type="button" class="sfx-btn" data-sfx="laugh" title="Haha">😂 Haha</button>
-          <button type="button" class="sfx-btn" data-sfx="clap" title="Mantap">👏 Mantap</button>
-          <button type="button" class="sfx-btn" data-sfx="sad" title="Yahh">😭 Yahh</button>
-          <button type="button" class="sfx-btn" data-sfx="gg" title="GG">🔥 GG</button>
-          <button type="button" class="sfx-btn" data-sfx="alert" title="Awas">😱 Awas</button>
-          <button type="button" class="sfx-btn" data-sfx="horn" title="Gas">📢 Gas</button>
-        </div>
         <div class="dock-credit"><strong>Aquadeesss</strong></div>
       </div>
 
@@ -195,6 +186,12 @@
           </div>
           <form id="chat-form" class="chat-form">
             <input id="chat-input" type="text" maxlength="120" placeholder="Ketik pesan..." autocomplete="off">
+            <div id="voice-draft" class="voice-draft hidden">
+              <button id="btn-voice-preview" type="button" class="voice-play-btn" title="Putar pratinjau suara">▶ 🎤 1d</button>
+              <span class="voice-draft-hint">Siap dikirim</span>
+              <button id="btn-voice-discard" type="button" class="voice-discard-btn" title="Hapus rekaman">✕</button>
+            </div>
+            <button id="btn-voice" type="button" class="btn secondary small-btn voice-btn" title="Rekam suara maks. 10 detik">🎤</button>
             <button id="btn-chat-send" type="submit" class="btn primary small-btn">Kirim</button>
           </form>
         </div>
@@ -228,6 +225,6 @@
     <footer id="app-footer" class="app-footer"><strong>Aquadeesss</strong></footer>
   </div>
 
-  <script src="app.js?v=17"></script>
+  <script src="app.js?v=25"></script>
 </body>
 </html>

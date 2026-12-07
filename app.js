@@ -154,9 +154,7 @@
     turnTimerBarWrap: document.getElementById('turn-timer-bar-wrap'),
     turnTimerBar: document.getElementById('turn-timer-bar'),
     btnRoll: document.getElementById('btn-roll'),
-    quickTokens: document.getElementById('quick-tokens'),
     btnUnafk: document.getElementById('btn-unafk'),
-    sfxBar: document.getElementById('sfx-bar'),
     modalLeave: document.getElementById('modal-leave'),
     btnConfirmLeave: document.getElementById('btn-confirm-leave'),
     btnCancelLeave: document.getElementById('btn-cancel-leave'),
@@ -169,6 +167,10 @@
     chatMessages: document.getElementById('chat-messages'),
     chatForm: document.getElementById('chat-form'),
     chatInput: document.getElementById('chat-input'),
+    voiceDraft: document.getElementById('voice-draft'),
+    btnVoicePreview: document.getElementById('btn-voice-preview'),
+    btnVoiceDiscard: document.getElementById('btn-voice-discard'),
+    btnVoice: document.getElementById('btn-voice'),
     btnChatSend: document.getElementById('btn-chat-send'),
     winnerList: document.getElementById('winner-list'),
     btnRematch: document.getElementById('btn-rematch'),
@@ -180,8 +182,11 @@
     let masterOut = null;
     let noiseBuf = null;
     let enabled = true;
-    const exitAudio = new Audio('./assets/keluar.mp3?v=1');
+    const exitAudio = new Audio('./assets/keluar.mp3?v=2');
     exitAudio.preload = 'auto';
+    const captureAudio = new Audio('./assets/gusur.mp3?v=1');
+    captureAudio.preload = 'auto';
+    let lastCapturePlay = 0;
 
     function getCtx() {
       if (!enabled) return null;
@@ -310,7 +315,20 @@
         tone(680, 0.05, 'triangle', 0.28, 920);
       },
       capture() {
-        tone(460, 0.22, 'sawtooth', 0.55, 110);
+        if (!enabled) return;
+        const nowMs = performance.now();
+        if (nowMs - lastCapturePlay < 350) return;
+        lastCapturePlay = nowMs;
+        try {
+          captureAudio.currentTime = 0;
+          captureAudio.volume = 1.0;
+          const p = captureAudio.play();
+          if (p && typeof p.catch === 'function') {
+            p.catch(() => tone(460, 0.22, 'sawtooth', 0.55, 110));
+          }
+        } catch {
+          tone(460, 0.22, 'sawtooth', 0.55, 110);
+        }
       },
       goal() {
         tone(523, 0.1, 'square', 0.42, null, 0);
@@ -322,43 +340,6 @@
         tone(659, 0.12, 'square', 0.45, null, 0.11);
         tone(784, 0.12, 'square', 0.48, null, 0.22);
         tone(1046, 0.32, 'square', 0.55, null, 0.33);
-      },
-      playBoard(id) {
-        switch (id) {
-          case 'laugh':
-            [0, 0.09, 0.18, 0.27, 0.36].forEach((d, i) => {
-              tone(620 - i * 35, 0.065, 'square', 0.42, 480 - i * 30, d);
-            });
-            break;
-          case 'clap':
-            [0, 0.09, 0.17, 0.26, 0.35, 0.44].forEach((d, i) => {
-              diceClick(d, 1500 + (i % 2) * 500, 0.9);
-            });
-            break;
-          case 'sad':
-            tone(392, 0.2, 'sawtooth', 0.38, 370, 0);
-            tone(370, 0.2, 'sawtooth', 0.38, 349, 0.22);
-            tone(349, 0.2, 'sawtooth', 0.38, 330, 0.44);
-            tone(330, 0.45, 'sawtooth', 0.42, 240, 0.66);
-            break;
-          case 'gg':
-            tone(523, 0.09, 'square', 0.42, null, 0);
-            tone(659, 0.09, 'square', 0.44, null, 0.08);
-            tone(784, 0.09, 'square', 0.46, null, 0.16);
-            tone(1046, 0.28, 'square', 0.54, null, 0.24);
-            break;
-          case 'alert':
-            tone(880, 0.11, 'sawtooth', 0.44, 620, 0);
-            tone(880, 0.11, 'sawtooth', 0.44, 620, 0.14);
-            tone(988, 0.22, 'sawtooth', 0.5, null, 0.28);
-            break;
-          case 'horn':
-            tone(440, 0.12, 'sawtooth', 0.45, null, 0);
-            tone(554, 0.12, 'sawtooth', 0.35, null, 0);
-            tone(440, 0.32, 'sawtooth', 0.5, null, 0.15);
-            tone(554, 0.32, 'sawtooth', 0.38, null, 0.15);
-            break;
-        }
       }
     };
   })();
@@ -374,12 +355,10 @@
   let timeoutSyncSent = false;
   let lastVersion = -1;
   let lastSeenRollSeq = 0;
-  let lastSeenSfxSeq = 0;
   let lastRenderedChatSeq = 0;
   let lastChatSyncSeq = 0;
   let chatUnreadCount = 0;
   let chatSending = false;
-  let sfxCooling = false;
   let diceAnimating = false;
   let builtKey = null;
   let polyGeom = null;
@@ -840,21 +819,6 @@
         animatingTokens.delete(key);
       }
     }
-
-    if (isMyMove && state.validTokens.length > 0 && !busyAction) {
-      el.quickTokens.classList.remove('hidden');
-      el.quickTokens.innerHTML = state.validTokens.map((tIdx) => {
-        const prog = activePlayer.tokens[tIdx];
-        const label = prog === -1 ? `Pion ${tIdx + 1} (Keluar)` : `Pion ${tIdx + 1}`;
-        return `<button type="button" class="quick-btn" data-tidx="${tIdx}">${label}</button>`;
-      }).join('');
-      el.quickTokens.querySelectorAll('.quick-btn').forEach((btn) => {
-        btn.addEventListener('click', () => handleTokenClick(Number(btn.dataset.tidx)));
-      });
-    } else {
-      el.quickTokens.classList.add('hidden');
-      el.quickTokens.innerHTML = '';
-    }
   }
 
   function describeBoardCount(count, tokenCount) {
@@ -940,9 +904,10 @@
       const maxH = p.maxHearts || 4;
       const curH = typeof p.hearts === 'number' ? p.hearts : maxH;
       const heartsStr = p.isBot ? '' : ('❤️'.repeat(curH) + '🤍'.repeat(Math.max(0, maxH - curH)));
+      const pct = typeof p.progressPct === 'number' ? p.progressPct : 0;
       const statusText = p.isAfk
-        ? '<span class="afk-badge">AFK</span>'
-        : (p.finished ? `Juara #${p.rank}` : `Gol: ${finishedCount}/${totalTokens}`);
+        ? `<span class="afk-badge">AFK • ${pct}%</span>`
+        : (p.finished ? `Juara #${p.rank}` : `Gol: ${finishedCount}/${totalTokens} (${pct}%)`);
       return `
         <div class="p-chip c-${p.color} ${isActive ? 'active' : ''} ${p.isAfk ? 'is-afk' : ''}">
           <div class="p-chip-head">
@@ -993,7 +958,7 @@
       if (isMyTurn) {
         el.turnHint.textContent = state.turnPhase === 'roll'
           ? 'Tekan tombol Lempar Dadu'
-          : 'Ketuk pion berkedip atau tombol di bawah';
+          : 'Ketuk pion yang berkedip di papan';
       } else {
         el.turnHint.textContent = activePlayer.isBot ? 'Bot sedang berpikir...' : 'Menunggu pemain lain...';
       }
@@ -1029,22 +994,20 @@
 
     renderChat(state, wasFirstSync);
 
-    const sfx = state.lastSfx;
-    if (sfx && sfx.seq > lastSeenSfxSeq) {
-      lastSeenSfxSeq = sfx.seq;
-      if (!wasFirstSync && sfx.playerId !== state.myPlayerId) {
-        Sound.playBoard(sfx.id);
-      }
-    }
-
     if (state.phase === 'finished') {
       const sorted = [...state.players].sort((a, b) => (a.rank || 99) - (b.rank || 99));
-      el.winnerList.innerHTML = sorted.map((p) => `
+      el.winnerList.innerHTML = sorted.map((p) => {
+        const pct = typeof p.progressPct === 'number' ? p.progressPct : 0;
+        const badge = p.isAfk
+          ? `AFK (${pct}%)`
+          : (p.rank === 1 ? '🥇 Juara' : `${pct}% • Selesai`);
+        return `
         <li>
           <span>#${p.rank || '-'} <strong style="color:${COLOR_HEX[p.color]}">${escapeHtml(p.name)}</strong></span>
-          <span>${p.isAfk ? 'AFK' : (p.rank === 1 ? '🥇 Juara' : 'Selesai')}</span>
+          <span>${badge}</span>
         </li>
-      `).join('');
+      `;
+      }).join('');
       const isHost = state.myPlayerId === state.hostId;
       el.btnRematch.classList.toggle('hidden', !isHost);
       el.modalFinish.classList.remove('hidden');
@@ -1140,11 +1103,15 @@
   function leaveRoom() {
     stopPolling();
     stopUiTimer();
+    cancelVoiceRecord();
+    if (voiceAudio) {
+      voiceAudio.pause();
+      voiceAudio = null;
+    }
     saveSession(null);
     roomState = null;
     lastVersion = -1;
     lastSeenRollSeq = 0;
-    lastSeenSfxSeq = 0;
     lastRenderedChatSeq = 0;
     lastChatSyncSeq = 0;
     chatUnreadCount = 0;
@@ -1296,15 +1263,25 @@
         el.chatMessages.innerHTML = '<div class="chat-empty">Belum ada obrolan. Sapa teman mabar!</div>';
         el.chatPreview.textContent = 'Belum ada pesan';
       } else {
-        el.chatMessages.innerHTML = list.map((m) => `
+        el.chatMessages.innerHTML = list.map((m) => {
+          const contentHtml = m.voiceUrl
+            ? `<button type="button" class="voice-play-btn" data-url="${escapeHtml(m.voiceUrl)}" data-dur="${m.duration || 1}">▶ 🎤 ${m.duration || 1}d</button>`
+            : `<span>${escapeHtml(m.text)}</span>`;
+          return `
           <div class="chat-msg">
             <span class="chat-msg-author" style="color:${COLOR_HEX[m.color] || '#6ee7b7'}">${escapeHtml(m.name)}:</span>
-            <span>${escapeHtml(m.text)}</span>
+            ${contentHtml}
           </div>
-        `).join('');
+        `;
+        }).join('');
+        el.chatMessages.querySelectorAll('.voice-play-btn').forEach((btn) => {
+          btn.addEventListener('click', () => playVoiceNote(btn));
+        });
         el.chatMessages.scrollTop = el.chatMessages.scrollHeight;
         const last = list[list.length - 1];
-        el.chatPreview.textContent = `${last.name}: ${last.text}`;
+        el.chatPreview.textContent = last.voiceUrl
+          ? `${last.name}: 🎤 Pesan suara (${last.duration || 1}d)`
+          : `${last.name}: ${last.text}`;
       }
     }
 
@@ -1319,6 +1296,229 @@
           el.chatUnread.classList.remove('hidden');
         }
       }
+    }
+  }
+
+  let voiceRecorder = null;
+  let voiceStream = null;
+  let voiceChunks = [];
+  let voiceRecTimer = null;
+  let voiceRecStartedAt = 0;
+  let voiceCancelFlag = false;
+  let voiceAudio = null;
+  let activeVoiceBtn = null;
+  let pendingVoice = null;
+
+  function playVoiceNote(btn) {
+    const url = btn.dataset.url;
+    const dur = btn.dataset.dur || '1';
+    if (!url) return;
+
+    if (voiceAudio && activeVoiceBtn === btn && !voiceAudio.paused) {
+      voiceAudio.pause();
+      voiceAudio.currentTime = 0;
+      btn.classList.remove('playing');
+      btn.textContent = `▶ 🎤 ${dur}d`;
+      activeVoiceBtn = null;
+      return;
+    }
+
+    if (voiceAudio) {
+      voiceAudio.pause();
+      if (activeVoiceBtn) {
+        activeVoiceBtn.classList.remove('playing');
+        activeVoiceBtn.textContent = `▶ 🎤 ${activeVoiceBtn.dataset.dur || '1'}d`;
+      }
+    }
+
+    const audio = new Audio(url);
+    voiceAudio = audio;
+    activeVoiceBtn = btn;
+    btn.classList.add('playing');
+    btn.textContent = `⏹ 🔊 ${dur}d`;
+
+    const resetBtn = () => {
+      btn.classList.remove('playing');
+      btn.textContent = `▶ 🎤 ${dur}d`;
+      if (activeVoiceBtn === btn) activeVoiceBtn = null;
+    };
+    audio.addEventListener('ended', resetBtn);
+    audio.addEventListener('error', () => {
+      resetBtn();
+      el.eventBanner.textContent = 'Pesan suara tidak didukung oleh browser perangkat ini.';
+    });
+    audio.play().catch(resetBtn);
+  }
+
+  function pickVoiceMime() {
+    if (typeof MediaRecorder === 'undefined' || typeof MediaRecorder.isTypeSupported !== 'function') return '';
+    const candidates = [
+      'audio/mp4;codecs=mp4a.40.2',
+      'audio/webm;codecs=opus',
+      'audio/webm',
+      'audio/ogg;codecs=opus',
+      'audio/mp4'
+    ];
+    return candidates.find((m) => MediaRecorder.isTypeSupported(m)) || '';
+  }
+
+  function cleanupMicStream() {
+    if (voiceRecTimer) {
+      clearInterval(voiceRecTimer);
+      voiceRecTimer = null;
+    }
+    if (voiceStream) {
+      voiceStream.getTracks().forEach((t) => t.stop());
+      voiceStream = null;
+    }
+    el.btnVoice.classList.remove('recording');
+    el.btnVoice.textContent = '🎤';
+    el.btnChatSend.disabled = false;
+  }
+
+  function clearPendingVoice() {
+    if (voiceAudio && activeVoiceBtn === el.btnVoicePreview) {
+      voiceAudio.pause();
+      voiceAudio.currentTime = 0;
+      activeVoiceBtn = null;
+    }
+    if (pendingVoice) {
+      URL.revokeObjectURL(pendingVoice.objectUrl);
+      pendingVoice = null;
+    }
+    el.btnVoicePreview.classList.remove('playing');
+    el.btnVoicePreview.dataset.url = '';
+    el.btnVoicePreview.dataset.dur = '1';
+    el.btnVoicePreview.textContent = '▶ 🎤 1d';
+    el.voiceDraft.classList.add('hidden');
+    el.chatForm.classList.remove('has-voice-draft');
+    el.chatInput.classList.remove('hidden');
+    el.btnVoice.classList.remove('hidden');
+  }
+
+  function setPendingVoice(blob, mime, durationSec) {
+    clearPendingVoice();
+    const objectUrl = URL.createObjectURL(blob);
+    pendingVoice = { blob, mime, durationSec, objectUrl };
+    el.btnVoicePreview.dataset.url = objectUrl;
+    el.btnVoicePreview.dataset.dur = String(durationSec);
+    el.btnVoicePreview.textContent = `▶ 🎤 ${durationSec}d`;
+    el.chatInput.classList.add('hidden');
+    el.btnVoice.classList.add('hidden');
+    el.voiceDraft.classList.remove('hidden');
+    el.chatForm.classList.add('has-voice-draft');
+  }
+
+  function cancelVoiceRecord() {
+    voiceCancelFlag = true;
+    if (voiceRecorder && voiceRecorder.state !== 'inactive') {
+      try { voiceRecorder.stop(); } catch {}
+    }
+    cleanupMicStream();
+    clearPendingVoice();
+    voiceRecorder = null;
+    voiceChunks = [];
+  }
+
+  async function uploadVoiceBlob(blob, mime, durationSec) {
+    if (!session || chatSending) return false;
+    chatSending = true;
+    el.btnVoice.disabled = true;
+    el.btnVoiceDiscard.disabled = true;
+    el.btnChatSend.disabled = true;
+    try {
+      const ext = mime.includes('ogg') ? 'ogg' : (mime.includes('mp4') ? 'mp4' : 'webm');
+      const fd = new FormData();
+      fd.append('action', 'voice_chat');
+      fd.append('code', session.code);
+      fd.append('token', session.token);
+      fd.append('duration', String(durationSec));
+      fd.append('mime', mime || blob.type || 'audio/webm');
+      fd.append('audio', blob, `voice.${ext}`);
+
+      const res = await fetch(API_URL, { method: 'POST', body: fd });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || 'Gagal mengirim pesan suara.');
+      }
+      renderState(data);
+      return true;
+    } catch (err) {
+      el.eventBanner.textContent = err.message;
+      return false;
+    } finally {
+      chatSending = false;
+      el.btnVoice.disabled = false;
+      el.btnVoiceDiscard.disabled = false;
+      el.btnChatSend.disabled = false;
+    }
+  }
+
+  async function toggleVoiceRecord() {
+    if (!session) return;
+
+    // Jika sedang merekam -> hentikan dan siapkan pratinjau sebelum kirim
+    if (voiceRecorder && voiceRecorder.state === 'recording') {
+      voiceRecorder.stop();
+      return;
+    }
+
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === 'undefined') {
+      el.eventBanner.textContent = 'Browser ini belum mendukung rekam mikrofon (pastikan memakai HTTPS).';
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      voiceStream = stream;
+      voiceChunks = [];
+      voiceCancelFlag = false;
+
+      const mime = pickVoiceMime();
+      let rec;
+      try {
+        const opts = { audioBitsPerSecond: 24000 };
+        if (mime) opts.mimeType = mime;
+        rec = new MediaRecorder(stream, opts);
+      } catch {
+        rec = new MediaRecorder(stream);
+      }
+      voiceRecorder = rec;
+      voiceRecStartedAt = performance.now();
+
+      rec.ondataavailable = (e) => {
+        if (e.data && e.data.size > 0) voiceChunks.push(e.data);
+      };
+
+      rec.onstop = () => {
+        const elapsedSec = Math.max(1, Math.min(10, Math.round((performance.now() - voiceRecStartedAt) / 1000)));
+        const usedMime = rec.mimeType || mime || 'audio/webm';
+        const chunks = voiceChunks.slice();
+        cleanupMicStream();
+        voiceRecorder = null;
+        voiceChunks = [];
+
+        if (voiceCancelFlag || chunks.length === 0) return;
+        const blob = new Blob(chunks, { type: usedMime });
+        if (blob.size < 64) return;
+        setPendingVoice(blob, usedMime, elapsedSec);
+      };
+
+      el.btnVoice.classList.add('recording');
+      el.btnVoice.textContent = '⏹ 0d';
+      el.btnChatSend.disabled = true;
+      rec.start();
+
+      voiceRecTimer = setInterval(() => {
+        const sec = Math.floor((performance.now() - voiceRecStartedAt) / 1000);
+        el.btnVoice.textContent = `⏹ ${Math.min(10, sec)}d`;
+        if (sec >= 10 && rec.state === 'recording') {
+          rec.stop();
+        }
+      }, 250);
+    } catch {
+      cleanupMicStream();
+      el.eventBanner.textContent = 'Izin mikrofon ditolak atau tidak tersedia.';
     }
   }
 
@@ -1340,32 +1540,6 @@
     } finally {
       chatSending = false;
       el.btnChatSend.disabled = false;
-    }
-  }
-
-  async function sendSfx(sfxId) {
-    if (!session || sfxCooling) return;
-    sfxCooling = true;
-    Sound.playBoard(sfxId);
-    const buttons = el.sfxBar.querySelectorAll('.sfx-btn');
-    buttons.forEach((b) => { b.disabled = true; });
-    setTimeout(() => {
-      sfxCooling = false;
-      buttons.forEach((b) => { b.disabled = false; });
-    }, 1500);
-
-    try {
-      const data = await api('sfx', {
-        code: session.code,
-        token: session.token,
-        sfxId
-      });
-      if (data.lastSfx) {
-        lastSeenSfxSeq = Math.max(lastSeenSfxSeq, data.lastSfx.seq);
-      }
-      renderState(data);
-    } catch (err) {
-      el.eventBanner.textContent = err.message;
     }
   }
 
@@ -1440,18 +1614,23 @@
 
   el.chatForm.addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (pendingVoice) {
+      const ok = await uploadVoiceBlob(pendingVoice.blob, pendingVoice.mime, pendingVoice.durationSec);
+      if (ok) clearPendingVoice();
+      return;
+    }
     const val = el.chatInput.value;
     if (!val.trim()) return;
     el.chatInput.value = '';
     await sendChatMessage(val);
   });
 
+  el.btnVoice.addEventListener('click', toggleVoiceRecord);
+  el.btnVoicePreview.addEventListener('click', () => playVoiceNote(el.btnVoicePreview));
+  el.btnVoiceDiscard.addEventListener('click', clearPendingVoice);
+
   el.chatPanel.querySelectorAll('.chat-chip').forEach((btn) => {
     btn.addEventListener('click', () => sendChatMessage(btn.dataset.msg));
-  });
-
-  el.sfxBar.querySelectorAll('.sfx-btn').forEach((btn) => {
-    btn.addEventListener('click', () => sendSfx(btn.dataset.sfx));
   });
 
   el.btnUnafk.addEventListener('click', async () => {

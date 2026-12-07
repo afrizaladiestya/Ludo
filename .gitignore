@@ -3,5 +3,7 @@ data/avatars/*.jpg
 data/avatars/*.jpeg
 data/avatars/*.png
 data/avatars/*.webp
+data/voices/*.*
+!data/voices/.gitkeep
 .DS_Store
 Thumbs.db
