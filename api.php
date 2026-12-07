@@ -20,6 +20,7 @@ const COLOR_LABELS = [
 const MAX_PLAYERS = 8;
 const MAX_ACTIVE_ROOMS = 50;
 const TURN_TIMEOUT_SECONDS = 20;
+const MAX_CHAT_MESSAGES = 25;
 const ROOMS_DIR = __DIR__ . '/data/rooms';
 const AVATARS_DIR = __DIR__ . '/data/avatars';
 const ROOM_TTL_SECONDS = 21600; // 6 jam
@@ -611,10 +612,11 @@ function publicState(array $room, ?int $myPlayerId): array
         'dice'            => $room['dice'],
         'lastRoll'     => $room['lastRoll'] ?? null,
         'validTokens'  => $room['validTokens'],
-        'winners'      => $room['winners'],
-        'lastEvent'    => $room['lastEvent'],
-        'version'      => $room['version'],
-        'players'      => $players,
+        'winners'         => $room['winners'],
+        'lastEvent'       => $room['lastEvent'],
+        'chat'            => $room['chat'] ?? [],
+        'version'         => $room['version'],
+        'players'         => $players,
     ];
 }
 
@@ -684,6 +686,8 @@ if ($action === 'create') {
         'consecutiveSixes' => 0,
         'validTokens'      => [],
         'winners'          => [],
+        'chat'             => [],
+        'chatSeq'          => 0,
         'botNextAt'        => null,
         'lastEvent'        => "Room {$code} dibuat oleh {$name}. Undang 2–8 pemain!",
         'version'          => 1,
@@ -912,6 +916,47 @@ switch ($action) {
             $room['winners'] = [];
             $room['lastEvent'] = "Permainan diulang! Giliran {$room['players'][0]['name']}.";
             scheduleBotIfNeeded($room);
+            $modified = true;
+            return $me;
+        });
+        respond(publicState($out['room'], $out['result']));
+
+    case 'chat':
+        $rawText = (string)($input['text'] ?? '');
+        $cleanText = trim(preg_replace('/\s+/', ' ', strip_tags($rawText)) ?? '');
+        if ($cleanText === '') {
+            respondError('Pesan tidak boleh kosong.');
+        }
+        $cleanText = function_exists('mb_substr') ? mb_substr($cleanText, 0, 120) : substr($cleanText, 0, 120);
+
+        $out = withRoom($code, function (array &$room, bool &$modified) use ($token, $cleanText) {
+            $me = findPlayerIndexByToken($room, $token);
+            if ($me === null) {
+                respondError('Sesi pemain tidak valid.', 403);
+            }
+            $player = &$room['players'][$me];
+            $now = microtime(true);
+            $lastAt = (float)($player['lastChatAt'] ?? 0);
+            if ($now - $lastAt < 0.7) {
+                respondError('Terlalu cepat mengirim pesan.', 429);
+            }
+            $player['lastChatAt'] = $now;
+            $seq = (int)($room['chatSeq'] ?? 0) + 1;
+            $room['chatSeq'] = $seq;
+            if (!isset($room['chat']) || !is_array($room['chat'])) {
+                $room['chat'] = [];
+            }
+            $room['chat'][] = [
+                'seq'      => $seq,
+                'playerId' => $player['id'],
+                'name'     => $player['name'],
+                'color'    => $player['color'],
+                'text'     => $cleanText,
+                'ts'       => time(),
+            ];
+            if (count($room['chat']) > MAX_CHAT_MESSAGES) {
+                $room['chat'] = array_slice($room['chat'], -MAX_CHAT_MESSAGES);
+            }
             $modified = true;
             return $me;
         });

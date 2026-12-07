@@ -160,6 +160,14 @@
     btnCancelLeave: document.getElementById('btn-cancel-leave'),
     modalFinish: document.getElementById('modal-finish'),
     appFooter: document.getElementById('app-footer'),
+    chatPanel: document.getElementById('chat-panel'),
+    btnChatToggle: document.getElementById('btn-chat-toggle'),
+    chatPreview: document.getElementById('chat-preview'),
+    chatUnread: document.getElementById('chat-unread'),
+    chatMessages: document.getElementById('chat-messages'),
+    chatForm: document.getElementById('chat-form'),
+    chatInput: document.getElementById('chat-input'),
+    btnChatSend: document.getElementById('btn-chat-send'),
     winnerList: document.getElementById('winner-list'),
     btnRematch: document.getElementById('btn-rematch'),
     btnFinishLeave: document.getElementById('btn-finish-leave')
@@ -296,6 +304,9 @@
       tick() {
         tone(880, 0.04, 'square', 0.25, 660);
       },
+      chat() {
+        tone(680, 0.05, 'triangle', 0.28, 920);
+      },
       capture() {
         tone(460, 0.22, 'sawtooth', 0.55, 110);
       },
@@ -324,6 +335,10 @@
   let timeoutSyncSent = false;
   let lastVersion = -1;
   let lastSeenRollSeq = 0;
+  let lastRenderedChatSeq = 0;
+  let lastChatSyncSeq = 0;
+  let chatUnreadCount = 0;
+  let chatSending = false;
   let diceAnimating = false;
   let builtKey = null;
   let polyGeom = null;
@@ -810,8 +825,9 @@
 
   function renderState(state) {
     roomState = state;
+    const wasFirstSync = (lastVersion === -1);
     const isNewVersion = state.version !== lastVersion;
-    if (isNewVersion && lastVersion !== -1) {
+    if (isNewVersion && !wasFirstSync) {
       if (state.phase === 'finished') Sound.win();
     }
     lastVersion = state.version;
@@ -957,6 +973,8 @@
       updateTimerUI();
     }
 
+    renderChat(state, wasFirstSync);
+
     if (state.phase === 'finished') {
       const sorted = [...state.players].sort((a, b) => (a.rank || 99) - (b.rank || 99));
       el.winnerList.innerHTML = sorted.map((p) => `
@@ -1064,6 +1082,12 @@
     roomState = null;
     lastVersion = -1;
     lastSeenRollSeq = 0;
+    lastRenderedChatSeq = 0;
+    lastChatSyncSeq = 0;
+    chatUnreadCount = 0;
+    el.chatMessages.innerHTML = '<div class="chat-empty">Belum ada obrolan. Sapa teman mabar!</div>';
+    el.chatPreview.textContent = 'Belum ada pesan';
+    el.chatUnread.classList.add('hidden');
     diceAnimating = false;
     builtKey = null;
     polyGeom = null;
@@ -1199,6 +1223,63 @@
     }
   }
 
+  function renderChat(state, isFirstSync) {
+    const list = Array.isArray(state.chat) ? state.chat : [];
+    const latestSeq = list.length ? list[list.length - 1].seq : 0;
+
+    if (latestSeq !== lastRenderedChatSeq) {
+      lastRenderedChatSeq = latestSeq;
+      if (list.length === 0) {
+        el.chatMessages.innerHTML = '<div class="chat-empty">Belum ada obrolan. Sapa teman mabar!</div>';
+        el.chatPreview.textContent = 'Belum ada pesan';
+      } else {
+        el.chatMessages.innerHTML = list.map((m) => `
+          <div class="chat-msg">
+            <span class="chat-msg-author" style="color:${COLOR_HEX[m.color] || '#6ee7b7'}">${escapeHtml(m.name)}:</span>
+            <span>${escapeHtml(m.text)}</span>
+          </div>
+        `).join('');
+        el.chatMessages.scrollTop = el.chatMessages.scrollHeight;
+        const last = list[list.length - 1];
+        el.chatPreview.textContent = `${last.name}: ${last.text}`;
+      }
+    }
+
+    if (latestSeq > lastChatSyncSeq) {
+      const incoming = list.filter((m) => m.seq > lastChatSyncSeq && m.playerId !== state.myPlayerId);
+      lastChatSyncSeq = latestSeq;
+      if (!isFirstSync && incoming.length > 0) {
+        Sound.chat();
+        if (window.innerWidth < 880 && el.chatPanel.classList.contains('is-collapsed')) {
+          chatUnreadCount += incoming.length;
+          el.chatUnread.textContent = String(chatUnreadCount);
+          el.chatUnread.classList.remove('hidden');
+        }
+      }
+    }
+  }
+
+  async function sendChatMessage(rawText) {
+    if (!session || chatSending) return;
+    const text = String(rawText || '').trim();
+    if (!text) return;
+    chatSending = true;
+    el.btnChatSend.disabled = true;
+    try {
+      const data = await api('chat', {
+        code: session.code,
+        token: session.token,
+        text
+      });
+      renderState(data);
+    } catch (err) {
+      el.eventBanner.textContent = err.message;
+    } finally {
+      chatSending = false;
+      el.btnChatSend.disabled = false;
+    }
+  }
+
   async function handleTokenClick(tokenIndex) {
     if (!session || busyAction) return;
     busyAction = true;
@@ -1256,6 +1337,29 @@
   el.btnStart.addEventListener('click', () => handleLobbyAction('start'));
   el.btnRematch.addEventListener('click', () => handleLobbyAction('rematch'));
   el.btnRoll.addEventListener('click', handleRoll);
+
+  el.btnChatToggle.addEventListener('click', () => {
+    if (window.innerWidth >= 880) return;
+    el.chatPanel.classList.toggle('is-collapsed');
+    if (!el.chatPanel.classList.contains('is-collapsed')) {
+      chatUnreadCount = 0;
+      el.chatUnread.classList.add('hidden');
+      el.chatMessages.scrollTop = el.chatMessages.scrollHeight;
+      el.chatInput.focus();
+    }
+  });
+
+  el.chatForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const val = el.chatInput.value;
+    if (!val.trim()) return;
+    el.chatInput.value = '';
+    await sendChatMessage(val);
+  });
+
+  el.chatPanel.querySelectorAll('.chat-chip').forEach((btn) => {
+    btn.addEventListener('click', () => sendChatMessage(btn.dataset.msg));
+  });
 
   el.btnCopyLink.addEventListener('click', async () => {
     if (!roomState) return;

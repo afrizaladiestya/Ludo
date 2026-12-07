@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>Ludo Multiplayer - Erzet Works</title>
-  <link rel="stylesheet" href="style.css?v=12">
+  <link rel="stylesheet" href="style.css?v=13">
 </head>
 <body>
   <!-- SPLASH SCREEN -->
@@ -166,6 +166,30 @@
         <div id="quick-tokens" class="quick-tokens hidden"></div>
         <div class="dock-credit"><strong>Aquadeesss</strong></div>
       </div>
+
+      <div id="chat-panel" class="chat-panel is-collapsed">
+        <button id="btn-chat-toggle" type="button" class="chat-header">
+          <span class="chat-title">💬 Live Chat</span>
+          <span id="chat-preview" class="chat-preview">Belum ada pesan</span>
+          <span id="chat-unread" class="chat-unread hidden">0</span>
+        </button>
+        <div class="chat-body">
+          <div id="chat-messages" class="chat-messages">
+            <div class="chat-empty">Belum ada obrolan. Sapa teman mabar!</div>
+          </div>
+          <div class="chat-quick-row">
+            <button type="button" class="chat-chip" data-msg="😂">😂</button>
+            <button type="button" class="chat-chip" data-msg="🔥">🔥</button>
+            <button type="button" class="chat-chip" data-msg="😭">😭</button>
+            <button type="button" class="chat-chip" data-msg="Gas!">Gas!</button>
+            <button type="button" class="chat-chip" data-msg="Mantap">Mantap</button>
+          </div>
+          <form id="chat-form" class="chat-form">
+            <input id="chat-input" type="text" maxlength="120" placeholder="Ketik pesan..." autocomplete="off">
+            <button id="btn-chat-send" type="submit" class="btn primary small-btn">Kirim</button>
+          </form>
+        </div>
+      </div>
     </section>
 
     <!-- MODAL: KONFIRMASI KELUAR -->
@@ -195,6 +219,6 @@
     <footer id="app-footer" class="app-footer"><strong>Aquadeesss</strong></footer>
   </div>
 
-  <script src="app.js?v=12"></script>
+  <script src="app.js?v=13"></script>
 </body>
 </html>
