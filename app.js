@@ -319,7 +319,7 @@
   let pollTimer = null;
   let uiTimer = null;
   let timerDeadlineClient = null;
-  let timerTotalMs = 10000;
+  let timerTotalMs = 20000;
   let lastTimerBeepSec = null;
   let timeoutSyncSent = false;
   let lastVersion = -1;
@@ -941,9 +941,9 @@
     el.btnRoll.disabled = !(isMyTurn && state.turnPhase === 'roll' && !busyAction);
     renderTokens(state);
 
-    // Sinkronisasi countdown 10 detik
+    // Sinkronisasi countdown 20 detik
     if (state.phase === 'playing' && typeof state.turnRemainingMs === 'number') {
-      timerTotalMs = (state.turnTimeoutSec || 10) * 1000;
+      timerTotalMs = (state.turnTimeoutSec || 20) * 1000;
       const serverDeadline = performance.now() + state.turnRemainingMs;
       if (isNewVersion || timerDeadlineClient === null || Math.abs(serverDeadline - timerDeadlineClient) > 750) {
         timerDeadlineClient = serverDeadline;

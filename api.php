@@ -19,7 +19,7 @@ const COLOR_LABELS = [
 
 const MAX_PLAYERS = 8;
 const MAX_ACTIVE_ROOMS = 50;
-const TURN_TIMEOUT_SECONDS = 10;
+const TURN_TIMEOUT_SECONDS = 20;
 const ROOMS_DIR = __DIR__ . '/data/rooms';
 const AVATARS_DIR = __DIR__ . '/data/avatars';
 const ROOM_TTL_SECONDS = 21600; // 6 jam
