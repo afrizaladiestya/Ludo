@@ -18,6 +18,7 @@ const COLOR_LABELS = [
 ];
 
 const MAX_PLAYERS = 8;
+const MAX_ACTIVE_ROOMS = 50;
 const ROOMS_DIR = __DIR__ . '/data/rooms';
 const AVATARS_DIR = __DIR__ . '/data/avatars';
 const ROOM_TTL_SECONDS = 21600; // 6 jam
@@ -598,6 +599,10 @@ if ($action === 'avatar') {
 
 if ($action === 'create') {
     cleanupOldRooms();
+    $existingRooms = glob(ROOMS_DIR . '/*.json');
+    if ($existingRooms && count($existingRooms) >= MAX_ACTIVE_ROOMS) {
+        respondError('Server sedang penuh (terlalu banyak room aktif). Coba beberapa saat lagi.', 429);
+    }
     $name = sanitizeName((string)($input['name'] ?? 'Pemain 1'));
     $tokenCount = ((int)($input['tokenCount'] ?? 4) === 2) ? 2 : 4;
     $avatarEmoji = sanitizeAvatarEmoji((string)($input['avatarEmoji'] ?? '😎'));
