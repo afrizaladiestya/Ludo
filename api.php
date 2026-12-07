@@ -19,6 +19,7 @@ const COLOR_LABELS = [
 
 const MAX_PLAYERS = 8;
 const MAX_ACTIVE_ROOMS = 50;
+const TURN_TIMEOUT_SECONDS = 10;
 const ROOMS_DIR = __DIR__ . '/data/rooms';
 const AVATARS_DIR = __DIR__ . '/data/avatars';
 const ROOM_TTL_SECONDS = 21600; // 6 jam
@@ -278,13 +279,16 @@ function scheduleBotIfNeeded(array &$room): void
 {
     if ($room['phase'] !== 'playing') {
         $room['botNextAt'] = null;
+        $room['turnDeadline'] = null;
         return;
     }
     $active = $room['players'][$room['turnIndex']] ?? null;
     if ($active && !empty($active['isBot'])) {
         $room['botNextAt'] = microtime(true) + 1.15;
+        $room['turnDeadline'] = null;
     } else {
         $room['botNextAt'] = null;
+        $room['turnDeadline'] = microtime(true) + TURN_TIMEOUT_SECONDS;
     }
 }
 
@@ -423,6 +427,7 @@ function performMove(array &$room, int $playerIdx, int $tokenIdx): void
         $room['turnPhase'] = 'done';
         $room['validTokens'] = [];
         $room['botNextAt'] = null;
+        $room['turnDeadline'] = null;
         $room['lastEvent'] = "{$playerName} menyelesaikan permainan!";
         return;
     }
@@ -531,6 +536,37 @@ function maybeRunBotStep(array &$room): bool
     return false;
 }
 
+function maybeRunTurnTimeout(array &$room): bool
+{
+    if ($room['phase'] !== 'playing') {
+        return false;
+    }
+    $activeIdx = $room['turnIndex'];
+    $active = $room['players'][$activeIdx] ?? null;
+    if (!$active || !empty($active['isBot'])) {
+        return false;
+    }
+    $deadline = (float)($room['turnDeadline'] ?? 0);
+    if ($deadline <= 0 || microtime(true) < $deadline) {
+        return false;
+    }
+
+    if ($room['turnPhase'] === 'roll') {
+        $room['lastEvent'] = "Waktu {$active['name']} habis (" . TURN_TIMEOUT_SECONDS . " dtk) — giliran dilewati.";
+        advanceTurn($room);
+        return true;
+    }
+
+    if ($room['turnPhase'] === 'move' && !empty($room['validTokens'])) {
+        $chosen = chooseBotToken($room, $activeIdx, $room['validTokens'], (int)$room['dice']);
+        performMove($room, $activeIdx, $chosen);
+        $room['lastEvent'] = "Waktu {$active['name']} habis — pion digerakkan otomatis.";
+        return true;
+    }
+
+    return false;
+}
+
 function publicState(array $room, ?int $myPlayerId): array
 {
     $cfg = activeBoardConfig($room);
@@ -552,20 +588,27 @@ function publicState(array $room, ?int $myPlayerId): array
         ];
     }
 
+    $remainingMs = null;
+    if ($room['phase'] === 'playing' && !empty($room['turnDeadline'])) {
+        $remainingMs = max(0, (int)round(((float)$room['turnDeadline'] - microtime(true)) * 1000));
+    }
+
     return [
-        'ok'           => true,
-        'code'         => $room['code'],
-        'boardType'    => $cfg['boardType'],
-        'armCount'     => $cfg['armCount'],
-        'maxPlayers'   => MAX_PLAYERS,
-        'tokenCount'   => (int)$room['tokenCount'],
-        'goalProgress' => $cfg['goalProgress'],
-        'phase'        => $room['phase'],
-        'hostId'       => $room['hostId'],
-        'myPlayerId'   => $myPlayerId,
-        'turnIndex'    => $room['turnIndex'],
-        'turnPhase'    => $room['turnPhase'],
-        'dice'         => $room['dice'],
+        'ok'              => true,
+        'code'            => $room['code'],
+        'boardType'       => $cfg['boardType'],
+        'armCount'        => $cfg['armCount'],
+        'maxPlayers'      => MAX_PLAYERS,
+        'tokenCount'      => (int)$room['tokenCount'],
+        'goalProgress'    => $cfg['goalProgress'],
+        'phase'           => $room['phase'],
+        'hostId'          => $room['hostId'],
+        'myPlayerId'      => $myPlayerId,
+        'turnIndex'       => $room['turnIndex'],
+        'turnPhase'       => $room['turnPhase'],
+        'turnTimeoutSec'  => TURN_TIMEOUT_SECONDS,
+        'turnRemainingMs' => $remainingMs,
+        'dice'            => $room['dice'],
         'lastRoll'     => $room['lastRoll'] ?? null,
         'validTokens'  => $room['validTokens'],
         'winners'      => $room['winners'],
@@ -876,7 +919,7 @@ switch ($action) {
 
     case 'state':
         $out = withRoom($code, function (array &$room, bool &$modified) use ($token) {
-            if (maybeRunBotStep($room)) {
+            if (maybeRunBotStep($room) || maybeRunTurnTimeout($room)) {
                 $modified = true;
             }
             return findPlayerIndexByToken($room, $token);

@@ -815,8 +815,62 @@ select:focus {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding-bottom: 10px;
-  border-bottom: 1px solid rgba(23, 64, 50, 0.85);
+  padding-bottom: 8px;
+}
+
+.turn-timer {
+  flex-shrink: 0;
+  min-width: 48px;
+  text-align: center;
+  padding: 5px 9px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  background: rgba(16, 185, 129, 0.16);
+  color: #6ee7b7;
+  border: 1.5px solid #10b981;
+}
+
+.turn-timer.warn {
+  background: rgba(245, 158, 11, 0.18);
+  color: #fde047;
+  border-color: #f59e0b;
+}
+
+.turn-timer.danger {
+  background: rgba(239, 68, 68, 0.22);
+  color: #fecaca;
+  border-color: #ef4444;
+  animation: pulseTimer 0.45s ease-in-out infinite alternate;
+}
+
+@keyframes pulseTimer {
+  from { transform: scale(1); }
+  to { transform: scale(1.08); }
+}
+
+.turn-timer-bar-wrap {
+  width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  background: #06130e;
+  overflow: hidden;
+}
+
+.turn-timer-bar {
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(90deg, #22c55e, #10b981);
+  transition: width 0.1s linear, background 0.2s;
+}
+
+.turn-timer-bar.warn {
+  background: linear-gradient(90deg, #f59e0b, #eab308);
+}
+
+.turn-timer-bar.danger {
+  background: linear-gradient(90deg, #ef4444, #dc2626);
 }
 
 .turn-info {

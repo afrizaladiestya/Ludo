@@ -150,6 +150,9 @@
     diceBadge: document.getElementById('dice-badge'),
     turnLabel: document.getElementById('turn-label'),
     turnHint: document.getElementById('turn-hint'),
+    turnTimer: document.getElementById('turn-timer'),
+    turnTimerBarWrap: document.getElementById('turn-timer-bar-wrap'),
+    turnTimerBar: document.getElementById('turn-timer-bar'),
     btnRoll: document.getElementById('btn-roll'),
     quickTokens: document.getElementById('quick-tokens'),
     modalLeave: document.getElementById('modal-leave'),
@@ -290,6 +293,9 @@
       move() {
         tone(560, 0.09, 'square', 0.42, 780);
       },
+      tick() {
+        tone(880, 0.04, 'square', 0.25, 660);
+      },
       capture() {
         tone(460, 0.22, 'sawtooth', 0.55, 110);
       },
@@ -311,6 +317,11 @@
   let profile = loadProfile();
   let roomState = null;
   let pollTimer = null;
+  let uiTimer = null;
+  let timerDeadlineClient = null;
+  let timerTotalMs = 10000;
+  let lastTimerBeepSec = null;
+  let timeoutSyncSent = false;
   let lastVersion = -1;
   let lastSeenRollSeq = 0;
   let diceAnimating = false;
@@ -930,6 +941,22 @@
     el.btnRoll.disabled = !(isMyTurn && state.turnPhase === 'roll' && !busyAction);
     renderTokens(state);
 
+    // Sinkronisasi countdown 10 detik
+    if (state.phase === 'playing' && typeof state.turnRemainingMs === 'number') {
+      timerTotalMs = (state.turnTimeoutSec || 10) * 1000;
+      const serverDeadline = performance.now() + state.turnRemainingMs;
+      if (isNewVersion || timerDeadlineClient === null || Math.abs(serverDeadline - timerDeadlineClient) > 750) {
+        timerDeadlineClient = serverDeadline;
+        lastTimerBeepSec = null;
+        timeoutSyncSent = false;
+      }
+      startUiTimer();
+    } else {
+      timerDeadlineClient = null;
+      lastTimerBeepSec = null;
+      updateTimerUI();
+    }
+
     if (state.phase === 'finished') {
       const sorted = [...state.players].sort((a, b) => (a.rank || 99) - (b.rank || 99));
       el.winnerList.innerHTML = sorted.map((p) => `
@@ -970,6 +997,59 @@
     }, POLL_MS);
   }
 
+  function updateTimerUI() {
+    if (!roomState || roomState.phase !== 'playing' || timerDeadlineClient === null) {
+      el.turnTimer.classList.add('hidden');
+      el.turnTimerBarWrap.classList.add('hidden');
+      return;
+    }
+
+    const leftMs = Math.max(0, timerDeadlineClient - performance.now());
+    const leftSec = Math.ceil(leftMs / 1000);
+    const pct = Math.max(0, Math.min(100, (leftMs / timerTotalMs) * 100));
+
+    el.turnTimer.classList.remove('hidden');
+    el.turnTimerBarWrap.classList.remove('hidden');
+    el.turnTimer.textContent = `${leftSec}d`;
+    el.turnTimerBar.style.width = `${pct}%`;
+
+    const isDanger = leftSec <= 3;
+    const isWarn = leftSec === 4;
+    el.turnTimer.classList.toggle('danger', isDanger);
+    el.turnTimer.classList.toggle('warn', isWarn);
+    el.turnTimerBar.classList.toggle('danger', isDanger);
+    el.turnTimerBar.classList.toggle('warn', isWarn);
+
+    const activePlayer = roomState.players[roomState.turnIndex];
+    const isMyTurn = activePlayer && activePlayer.id === roomState.myPlayerId;
+    if (isMyTurn && isDanger && leftSec > 0 && leftSec !== lastTimerBeepSec) {
+      lastTimerBeepSec = leftSec;
+      Sound.tick();
+    }
+
+    if (leftMs <= 0 && !timeoutSyncSent && session && !busyAction) {
+      timeoutSyncSent = true;
+      api('state', { code: session.code, token: session.token })
+        .then((data) => renderState(data))
+        .catch(() => {});
+    }
+  }
+
+  function startUiTimer() {
+    updateTimerUI();
+    if (uiTimer) return;
+    uiTimer = setInterval(updateTimerUI, 100);
+  }
+
+  function stopUiTimer() {
+    if (uiTimer) {
+      clearInterval(uiTimer);
+      uiTimer = null;
+    }
+    timerDeadlineClient = null;
+    updateTimerUI();
+  }
+
   function stopPolling() {
     if (pollTimer) {
       clearInterval(pollTimer);
@@ -979,6 +1059,7 @@
 
   function leaveRoom() {
     stopPolling();
+    stopUiTimer();
     saveSession(null);
     roomState = null;
     lastVersion = -1;
