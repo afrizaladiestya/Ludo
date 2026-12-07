@@ -167,6 +167,7 @@
     chatPreview: document.getElementById('chat-preview'),
     chatUnread: document.getElementById('chat-unread'),
     chatMessages: document.getElementById('chat-messages'),
+    chatStatus: document.getElementById('chat-status'),
     chatForm: document.getElementById('chat-form'),
     chatInput: document.getElementById('chat-input'),
     voiceDraft: document.getElementById('voice-draft'),
@@ -1107,6 +1108,7 @@
     stopUiTimer();
     cancelVoiceRecord();
     clearChatToast();
+    setChatStatus('');
     el.chatPanel.classList.add('is-collapsed');
     el.chatBackdrop.classList.add('hidden');
     if (voiceAudio) {
@@ -1361,6 +1363,18 @@
   let activeVoiceBtn = null;
   let pendingVoice = null;
 
+  function setChatStatus(msg, isError = true) {
+    if (!msg) {
+      el.chatStatus.textContent = '';
+      el.chatStatus.classList.add('hidden');
+      el.chatStatus.classList.remove('is-info');
+      return;
+    }
+    el.chatStatus.textContent = msg;
+    el.chatStatus.classList.toggle('is-info', !isError);
+    el.chatStatus.classList.remove('hidden');
+  }
+
   function playVoiceNote(btn) {
     const url = btn.dataset.url;
     const dur = btn.dataset.dur || '1';
@@ -1397,7 +1411,9 @@
     audio.addEventListener('ended', resetBtn);
     audio.addEventListener('error', () => {
       resetBtn();
-      el.eventBanner.textContent = 'Pesan suara tidak didukung oleh browser perangkat ini.';
+      const msg = 'Pesan suara tidak didukung oleh browser perangkat ini.';
+      el.eventBanner.textContent = msg;
+      setChatStatus(msg);
     });
     audio.play().catch(resetBtn);
   }
@@ -1429,6 +1445,7 @@
   }
 
   function clearPendingVoice() {
+    setChatStatus('');
     if (voiceAudio && activeVoiceBtn === el.btnVoicePreview) {
       voiceAudio.pause();
       voiceAudio.currentTime = 0;
@@ -1478,8 +1495,10 @@
     el.btnVoice.disabled = true;
     el.btnVoiceDiscard.disabled = true;
     el.btnChatSend.disabled = true;
+    setChatStatus('Mengirim suara...', false);
     try {
-      const ext = mime.includes('ogg') ? 'ogg' : (mime.includes('mp4') ? 'mp4' : 'webm');
+      const m = (mime || blob.type || '').toLowerCase();
+      const ext = m.includes('ogg') ? 'ogg' : ((m.includes('mp4') || m.includes('m4a') || m.includes('aac')) ? 'mp4' : 'webm');
       const fd = new FormData();
       fd.append('action', 'voice_chat');
       fd.append('code', session.code);
@@ -1489,14 +1508,22 @@
       fd.append('audio', blob, `voice.${ext}`);
 
       const res = await fetch(API_URL, { method: 'POST', body: fd });
-      const data = await res.json();
-      if (!res.ok || !data.ok) {
-        throw new Error(data.error || 'Gagal mengirim pesan suara.');
+      const raw = await res.text();
+      let data = null;
+      try {
+        data = JSON.parse(raw);
+      } catch {
+        throw new Error(`Respon server tidak valid (HTTP ${res.status}).`);
       }
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || `Gagal mengirim pesan suara (HTTP ${res.status}).`);
+      }
+      setChatStatus('');
       renderState(data);
       return true;
     } catch (err) {
       el.eventBanner.textContent = err.message;
+      setChatStatus(err.message);
       return false;
     } finally {
       chatSending = false;
@@ -1508,6 +1535,7 @@
 
   async function toggleVoiceRecord() {
     if (!session) return;
+    setChatStatus('');
 
     // Jika sedang merekam -> hentikan dan siapkan pratinjau sebelum kirim
     if (voiceRecorder && voiceRecorder.state === 'recording') {
@@ -1516,7 +1544,9 @@
     }
 
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === 'undefined') {
-      el.eventBanner.textContent = 'Browser ini belum mendukung rekam mikrofon (pastikan memakai HTTPS).';
+      const msg = 'Browser ini belum mendukung rekam mikrofon (pastikan memakai HTTPS).';
+      el.eventBanner.textContent = msg;
+      setChatStatus(msg);
       return;
     }
 
@@ -1542,6 +1572,13 @@
         if (e.data && e.data.size > 0) voiceChunks.push(e.data);
       };
 
+      rec.onerror = () => {
+        cleanupMicStream();
+        voiceRecorder = null;
+        voiceChunks = [];
+        setChatStatus('Perekaman mikrofon gagal di perangkat ini.');
+      };
+
       rec.onstop = () => {
         const elapsedSec = Math.max(1, Math.min(10, Math.round((performance.now() - voiceRecStartedAt) / 1000)));
         const usedMime = rec.mimeType || mime || 'audio/webm';
@@ -1550,9 +1587,12 @@
         voiceRecorder = null;
         voiceChunks = [];
 
-        if (voiceCancelFlag || chunks.length === 0) return;
+        if (voiceCancelFlag) return;
         const blob = new Blob(chunks, { type: usedMime });
-        if (blob.size < 64) return;
+        if (chunks.length === 0 || blob.size < 64) {
+          setChatStatus('Rekaman suara kosong. Coba rekam lagi minimal 1 detik.');
+          return;
+        }
         setPendingVoice(blob, usedMime, elapsedSec);
       };
 
@@ -1568,9 +1608,18 @@
           rec.stop();
         }
       }, 250);
-    } catch {
+    } catch (err) {
       cleanupMicStream();
-      el.eventBanner.textContent = 'Izin mikrofon ditolak atau tidak tersedia.';
+      let msg = 'Izin mikrofon ditolak atau tidak tersedia.';
+      if (err && err.name === 'NotAllowedError') {
+        msg = 'Izin mikrofon ditolak. Aktifkan izin mikrofon di pengaturan browser.';
+      } else if (err && err.name === 'NotFoundError') {
+        msg = 'Mikrofon tidak ditemukan di perangkat ini.';
+      } else if (err && err.name === 'NotReadableError') {
+        msg = 'Mikrofon sedang dipakai aplikasi lain.';
+      }
+      el.eventBanner.textContent = msg;
+      setChatStatus(msg);
     }
   }
 

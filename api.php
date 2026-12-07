@@ -22,20 +22,20 @@ const MAX_ACTIVE_ROOMS = 50;
 const TURN_TIMEOUT_SECONDS = 20;
 const MAX_HEARTS = 4;
 const MAX_CHAT_MESSAGES = 25;
-const MAX_VOICE_BYTES = 184320; // 180 KB (~10 detik suara terkompres)
+const MAX_VOICE_BYTES = 786432; // 768 KB (~10 detik suara HP/laptop)
 const ROOMS_DIR = __DIR__ . '/data/rooms';
 const AVATARS_DIR = __DIR__ . '/data/avatars';
 const VOICES_DIR = __DIR__ . '/data/voices';
 const ROOM_TTL_SECONDS = 21600; // 6 jam
 
 if (!is_dir(ROOMS_DIR)) {
-    mkdir(ROOMS_DIR, 0775, true);
+    @mkdir(ROOMS_DIR, 0775, true);
 }
 if (!is_dir(AVATARS_DIR)) {
-    mkdir(AVATARS_DIR, 0775, true);
+    @mkdir(AVATARS_DIR, 0775, true);
 }
 if (!is_dir(VOICES_DIR)) {
-    mkdir(VOICES_DIR, 0775, true);
+    @mkdir(VOICES_DIR, 0775, true);
 }
 
 function getBoardConfig(int $playerCount): array
@@ -1109,12 +1109,21 @@ switch ($action) {
         respond(publicState($out['room'], $out['result']));
 
     case 'voice_chat':
-        if (empty($_FILES['audio']) || $_FILES['audio']['error'] !== UPLOAD_ERR_OK) {
-            respondError('Rekaman suara gagal diterima server.');
+        if (empty($_FILES['audio'])) {
+            respondError('Data audio tidak diterima server (ukuran mungkin melebihi batas upload server).');
+        }
+        if ($_FILES['audio']['error'] !== UPLOAD_ERR_OK) {
+            respondError('Upload rekaman suara gagal (kode ' . (int)$_FILES['audio']['error'] . ').');
         }
         $fileInfo = $_FILES['audio'];
         if ($fileInfo['size'] < 64 || $fileInfo['size'] > MAX_VOICE_BYTES) {
-            respondError('Ukuran rekaman suara terlalu besar (maks. 180 KB / 10 detik).');
+            respondError('Ukuran rekaman suara terlalu besar (maks. 768 KB / 10 detik).');
+        }
+        if (!is_dir(VOICES_DIR)) {
+            @mkdir(VOICES_DIR, 0775, true);
+        }
+        if (!is_dir(VOICES_DIR) || !is_writable(VOICES_DIR)) {
+            respondError('Folder data/voices belum bisa ditulis oleh server.', 500);
         }
         $mimeRaw = strtolower((string)($input['mime'] ?? $fileInfo['type'] ?? ''));
         $ext = 'webm';
